@@ -41,6 +41,7 @@ def _paired_metrics(original: np.ndarray, edited: np.ndarray) -> dict[str, float
         "edge_iou": float(np.logical_and(before_edges > 0, after_edges > 0).sum() / max(1, np.logical_or(before_edges > 0, after_edges > 0).sum())),
         "motion_p95": float(np.percentile(np.linalg.norm(flow, axis=2), 95)),
         "sharpness_ratio": float(_sharpness(after) / max(_sharpness(before), 1e-6)),
+        "texture_ratio": float(cv2.GaussianBlur(after, (0, 0), 1).std() / max(cv2.GaussianBlur(before, (0, 0), 1).std(), 1e-6)),
     }
 
 

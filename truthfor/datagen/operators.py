@@ -22,7 +22,7 @@ def _warp_local(image: np.ndarray, sources: np.ndarray, targets: np.ndarray, rad
 
 
 def enlarge_eyes(image: np.ndarray, landmarks: np.ndarray, strength: int) -> np.ndarray:
-    amount = {1: 0.06, 2: 0.12, 3: 0.18}[strength]
+    amount = {1: 0.08, 2: 0.16, 3: 0.24}[strength]
     height, width = image.shape[:2]
     grid_y, grid_x = np.mgrid[:height, :width].astype(np.float32)
     map_x = grid_x.copy()
@@ -30,8 +30,8 @@ def enlarge_eyes(image: np.ndarray, landmarks: np.ndarray, strength: int) -> np.
     for eye in (np.array([33, 133, 159, 145]), np.array([362, 263, 386, 374])):
         center = landmarks[eye].mean(axis=0)
         radius = np.linalg.norm(landmarks[eye[0]] - landmarks[eye[1]])
-        horizontal = (grid_x - center[0]) / (radius * 1.35)
-        vertical = (grid_y - center[1]) / (radius * 0.95)
+        horizontal = (grid_x - center[0]) / (radius * 1.15)
+        vertical = (grid_y - center[1]) / (radius * 0.8)
         distance = np.sqrt(horizontal**2 + vertical**2)
         weight = np.clip(1.0 - distance, 0.0, 1.0) ** 2
         map_x = center[0] + (map_x - center[0]) * (1.0 - amount * weight)
@@ -42,14 +42,16 @@ def enlarge_eyes(image: np.ndarray, landmarks: np.ndarray, strength: int) -> np.
 
 
 def slim_face(image: np.ndarray, landmarks: np.ndarray, strength: int) -> np.ndarray:
-    amount = {1: 0.025, 2: 0.05, 3: 0.075}[strength]
+    amount = {1: 0.035, 2: 0.07, 3: 0.105}[strength]
     face_width = np.linalg.norm(landmarks[454] - landmarks[234])
-    indices = [172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397, 288]
+    indices = [132, 58, 172, 136, 150, 149, 176, 148, 377, 400, 378, 379, 365, 397, 288, 361]
     sources = landmarks[indices]
     chin = landmarks[152]
     targets = sources.copy()
     targets[:, 0] += (chin[0] - sources[:, 0]) * amount
-    return _warp_local(image, sources, targets, float(face_width * 0.42))
+    vertical_weight = np.clip((sources[:, 1] - landmarks[152, 1] + face_width * 0.65) / (face_width * 0.65), 0.15, 1.0)
+    targets[:, 0] = sources[:, 0] + (targets[:, 0] - sources[:, 0]) * vertical_weight
+    return _warp_local(image, sources, targets, float(face_width * 0.24))
 
 
 def _skin_mask(image: np.ndarray, landmarks: np.ndarray) -> np.ndarray:
@@ -68,16 +70,16 @@ def _skin_mask(image: np.ndarray, landmarks: np.ndarray) -> np.ndarray:
 
 def smooth_skin(image: np.ndarray, landmarks: np.ndarray, strength: int) -> np.ndarray:
     mask = _skin_mask(image, landmarks)[..., None]
-    sigma = {1: 0.04, 2: 0.065, 3: 0.09}[strength]
-    smoothed = cv2.bilateralFilter(image, 0, sigma * 255, 5 + strength * 2)
+    sigma = {1: 0.055, 2: 0.085, 3: 0.12}[strength]
+    smoothed = cv2.bilateralFilter(image, 0, sigma * 255, 7 + strength * 2)
     detail = image.astype(np.float32) - cv2.GaussianBlur(image, (0, 0), 1.2).astype(np.float32)
-    retained = np.clip(smoothed.astype(np.float32) + detail * 0.25, 0, 255)
+    retained = np.clip(smoothed.astype(np.float32) + detail * (0.45 - strength * 0.1), 0, 255)
     return np.clip(image * (1.0 - mask) + retained * mask, 0, 255).astype(np.uint8)
 
 
 def whiten_skin(image: np.ndarray, landmarks: np.ndarray, strength: int) -> np.ndarray:
     mask = _skin_mask(image, landmarks)[..., None]
-    amount = {1: 0.035, 2: 0.07, 3: 0.105}[strength]
+    amount = {1: 0.06, 2: 0.12, 3: 0.18}[strength]
     lab = cv2.cvtColor(image, cv2.COLOR_RGB2LAB).astype(np.float32)
     lab[..., 0] = np.clip(lab[..., 0] + 255 * amount, 0, 255)
     lab[..., 1:] -= (lab[..., 1:] - 128) * amount * 0.35
