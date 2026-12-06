@@ -246,8 +246,9 @@ def prepare_ffhqr_pairs(
             print(f"verified original shard {shard:05d} from {url}", flush=True)
     for position, index in enumerate(selected, 1):
         key = f"{index:05d}"
-        if key not in metadata:
+        if str(index) not in metadata:
             raise ValueError(f"missing official metadata for {key}")
+        entry = metadata[str(index)]
         split = official_split(index)
         original_path = image_root / key / "original.png"
         retouched_path = image_root / key / "retouched.png"
@@ -262,17 +263,17 @@ def prepare_ffhqr_pairs(
                 data, url, encoding = fetched_originals[index]
             else:
                 data, url, encoding = _fetch_original(
-                    index, metadata[key]["image"], original_base_url, session, timeout
+                    index, entry["image"], original_base_url, session, timeout
                 )
             _atomic_write(original_path, data)
             existing["original"] = {
                 "url": url,
                 "encoding": encoding,
                 "sha256": hashlib.sha256(data).hexdigest(),
-                "official_file_md5": metadata[key]["image"]["file_md5"],
-                "official_pixel_md5": metadata[key]["image"]["pixel_md5"],
+                "official_file_md5": entry["image"]["file_md5"],
+                "official_pixel_md5": entry["image"]["pixel_md5"],
             }
-            existing["original_attribution"] = metadata[key]["metadata"]
+            existing["original_attribution"] = entry["metadata"]
         if not retouched_path.exists():
             data, url = _fetch_retouched(index, session, timeout, max_scan_bytes)
             _atomic_write(retouched_path, data)
