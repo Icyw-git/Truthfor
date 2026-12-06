@@ -34,8 +34,8 @@ def enlarge_eyes(image: np.ndarray, landmarks: np.ndarray, strength: int) -> np.
         vertical = (grid_y - center[1]) / (radius * 0.95)
         distance = np.sqrt(horizontal**2 + vertical**2)
         weight = np.clip(1.0 - distance, 0.0, 1.0) ** 2
-        map_x = center[0] + (map_x - center[0]) / (1.0 + amount * weight)
-        map_y = center[1] + (map_y - center[1]) / (1.0 + amount * weight)
+        map_x = center[0] + (map_x - center[0]) * (1.0 - amount * weight)
+        map_y = center[1] + (map_y - center[1]) * (1.0 - amount * weight)
         map_x = np.clip(map_x, 0, width - 1)
         map_y = np.clip(map_y, 0, height - 1)
     return cv2.remap(image, map_x, map_y, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT_101)

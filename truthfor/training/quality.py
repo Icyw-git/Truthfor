@@ -102,8 +102,10 @@ def assess_dataset(
     write_manifest(assessed, destination / "all.jsonl")
     accepted = [record for record in assessed if not record["quality"]["reject_reasons"]]
     rejected = [record for record in assessed if record["quality"]["reject_reasons"]]
-    write_manifest(accepted, destination / "accepted.jsonl")
-    write_manifest(rejected, destination / "rejected.jsonl")
+    if accepted:
+        write_manifest(accepted, destination / "accepted.jsonl")
+    if rejected:
+        write_manifest(rejected, destination / "rejected.jsonl")
     reason_counts = Counter(reason for record in rejected for reason in record["quality"]["reject_reasons"])
     duplicate_groups = [key for key, count in Counter(
         record["quality"].get("sha256") for record in accepted if record["quality"].get("sha256")
@@ -122,7 +124,7 @@ def assess_dataset(
     (destination / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     cards = []
     for record in rejected[:100]:
-        path = resolve_record_path(record, manifest_path, data_root)
+        path = resolve_record_path(record, manifest_path, data_root).resolve()
         reasons = ", ".join(record["quality"]["reject_reasons"])
         cards.append(
             f'<figure><img src="{html.escape(path.as_uri())}" loading="lazy">'

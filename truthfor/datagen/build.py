@@ -26,9 +26,8 @@ def _recipe(rng: np.random.Generator, index: int) -> list[int]:
     elif index == 12:
         pass
     else:
-        for task in range(4):
-            if rng.random() < 0.5:
-                labels[task] = int(rng.integers(1, 4))
+        for task in rng.permutation(4)[: int(rng.integers(1, 5))]:
+            labels[task] = int(rng.integers(1, 4))
         if not any(labels):
             labels[index % 4] = int(rng.integers(1, 4))
     return labels
@@ -55,6 +54,7 @@ def build_dataset(
         raise ValueError(f"no source images in {source_dir}")
     detector = FaceLandmarks(model_path)
     records = []
+    rejected = []
     provenance = {"operator_version": OPERATOR_VERSION, "landmark_model": MODEL_URL, "seed": seed, "images": []}
     for index, source_path in enumerate(sources):
         bundle = read_image(source_path)
@@ -96,11 +96,16 @@ def build_dataset(
             if not quality["reject_reasons"]:
                 record["quality"] = quality
                 records.append(record)
+            else:
+                record["quality"] = quality
+                rejected.append(record)
         provenance["images"].append({
             "source": str(source_path), "source_sha256": hashlib.sha256(bundle.raw).hexdigest(), "split": split,
         })
         print(f"[{index + 1}/{len(sources)}] {source_path.name}: generated", flush=True)
     manifest = write_manifest(records, data_root / "manifests" / "selfbuilt.jsonl")
+    if rejected:
+        write_manifest(rejected, data_root / "manifests" / "selfbuilt_rejected.jsonl")
     provenance["samples"] = len(records)
     (output_root / "provenance.json").write_text(json.dumps(provenance, ensure_ascii=False, indent=2), encoding="utf-8")
     return manifest
