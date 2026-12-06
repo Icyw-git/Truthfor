@@ -17,6 +17,7 @@ dependencies = [
     "streamlit>=1.45",
     "requests>=2.32",
     "ijson>=3.4",
+    "mediapipe>=0.10.30",
 ]
 
 [project.optional-dependencies]
