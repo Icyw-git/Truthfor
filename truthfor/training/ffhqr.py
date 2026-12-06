@@ -163,6 +163,32 @@ def _fetch_original(
     raise ValueError(f"original image {index:05d} was not found in {url}")
 
 
+def _fetch_mirror_shard(
+    shard: int,
+    specifications: dict[int, dict],
+    session: requests.Session,
+    timeout: float,
+) -> tuple[dict[int, tuple[bytes, str, str]], str]:
+    url = f"{MIRROR_ORIGINAL_BASE_URL}/{shard:05d}.tar"
+    wanted = {f"{index:05d}.webp" for index in specifications} | {f"{index:05d}.png" for index in specifications}
+    results = {}
+    for name, data in _stream_members(url, wanted, session, timeout):
+        index = int(name[:5])
+        specification = specifications[index]["image"]
+        _check_original(data, specification)
+        if name.endswith(".png"):
+            results[index] = (data, url, "mirror_original_png")
+        else:
+            image = _decode_image(data, tuple(specification["pixel_size"]))
+            buffer = io.BytesIO()
+            image.save(buffer, format="PNG")
+            results[index] = (buffer.getvalue(), url, "mirror_lossless_webp_reencoded_png")
+    missing = sorted(set(specifications) - set(results))
+    if missing:
+        raise ValueError(f"original images missing from {url}: {missing}")
+    return results, url
+
+
 def _verified_existing(path: Path, expected_sha256: str) -> bool:
     if not path.is_file():
         return False
@@ -204,6 +230,19 @@ def prepare_ffhqr_pairs(
         provenance = {"format_version": 1, "license": FFHQR_LICENSE, "pairs": {}}
     session = requests.Session()
     session.headers["User-Agent"] = "TruthFor-FFHQR-Research-Importer/1.0"
+    pending_originals = {
+        index: metadata[f"{index:05d}"] for index in selected if not (image_root / f"{index:05d}" / "original.png").exists()
+    }
+    fetched_originals: dict[int, tuple[bytes, str, str]] = {}
+    if original_base_url is not None:
+        if original_base_url != MIRROR_ORIGINAL_BASE_URL:
+            raise ValueError("only the verified WebDataset mirror layout is supported by this importer")
+        shards = sorted({index // 1000 * 1000 for index in pending_originals})
+        for shard in shards:
+            specifications = {index: entry for index, entry in pending_originals.items() if index // 1000 * 1000 == shard}
+            images, url = _fetch_mirror_shard(shard, specifications, session, timeout)
+            fetched_originals.update(images)
+            print(f"verified original shard {shard:05d} from {url}", flush=True)
     for position, index in enumerate(selected, 1):
         key = f"{index:05d}"
         if key not in metadata:
@@ -218,9 +257,12 @@ def prepare_ffhqr_pairs(
             if path.exists() and not _verified_existing(path, existing.get(version, {}).get("sha256", "")):
                 raise ValueError(f"unverified or modified existing image: {path}")
         if not original_path.exists():
-            data, url, encoding = _fetch_original(
-                index, metadata[key]["image"], original_base_url, session, timeout
-            )
+            if index in fetched_originals:
+                data, url, encoding = fetched_originals[index]
+            else:
+                data, url, encoding = _fetch_original(
+                    index, metadata[key]["image"], original_base_url, session, timeout
+                )
             _atomic_write(original_path, data)
             existing["original"] = {
                 "url": url,

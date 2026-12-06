@@ -37,7 +37,7 @@ def _entry(data: bytes) -> dict:
 
 def _metadata(indices: list[int]) -> dict:
     return {
-        str(index): {
+        f"{index:05d}": {
             "image": {**_entry(_png(index)), "file_url": f"https://official.invalid/{index}.png"},
             "metadata": {"license": "test-license", "photo_url": "https://official.invalid/photo"},
         }
@@ -88,7 +88,7 @@ def test_prepare_pairs_from_official_sources(tmp_path, monkeypatch) -> None:
     metadata = _metadata(indices)
     metadata_path = tmp_path / "metadata.json"
     metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
-    originals = {entry["image"]["file_url"]: _png(int(index)) for index, entry in metadata.items()}
+    originals = {entry["image"]["file_url"]: _png(index) for index, entry in metadata.items()}
     archives = {}
     for index in indices:
         buffer = io.BytesIO()
