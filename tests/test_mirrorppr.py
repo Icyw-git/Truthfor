@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import io
 from unittest.mock import patch
+
+from PIL import Image
 
 from truthfor.training.manifest import load_manifest
 from truthfor.training.mirrorppr import prepare_mirrorppr
@@ -15,7 +18,15 @@ def test_prepare_mirrorppr_groups_operations_and_maps_only_eyes(tmp_path) -> Non
     ]
     metadata_path = tmp_path / "metadata.json"
     metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
-    with patch("truthfor.training.mirrorppr.download_file", side_effect=lambda url, destination, session, timeout: b"image"):
+    data = io.BytesIO()
+    Image.new("RGB", (32, 32)).save(data, format="PNG")
+
+    def save_image(url, destination, session, timeout):
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(data.getvalue())
+        return data.getvalue()
+
+    with patch("truthfor.training.mirrorppr.download_file", side_effect=save_image):
         manifest = prepare_mirrorppr(metadata_path, tmp_path / "data", source_limit=1, endpoint="mock://mirror")
     records = load_manifest(manifest)
     assert len(records) == 2
