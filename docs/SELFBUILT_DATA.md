@@ -36,6 +36,8 @@
 
 管线用 SIFT + RANSAC 估计全局相似变换，将对齐后的配对、光流/边缘/纹理质量写入清单。通过者只标 `presence=0/1`，四项均为 `null`。平台图的“变大眼”“变白”等标题只能作为待复核候选，不能直接变成四项强度真值。
 
+若已有 `data/web_references.json`，可直接执行 `python -m truthfor.datagen.web --metadata data/web_references.json --data-root data`。它会下载指定公开图、按拼图布局拆分，先尝试人脸关键点配准，再进入上述质检。构图不同的人脸可能只能作为弱参考，不能强行当作同底片精标。
+
 若要纳入四类精标，可在平台 after 上检查差异区域，用 `operators.py` 的反向参数拟合估计强度；但需以独立人工分级校准后才能标记为真实强度。当前版本不自动生成这类伪精标。
 
 ## 3. 推荐训练配方

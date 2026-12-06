@@ -57,6 +57,20 @@ def build_pair_manifest(pair_dir: str | Path, data_root: str | Path, split: str 
         if original.shape != edited.shape:
             continue
         aligned, inlier_ratio, identity_penalty = _aligned_metrics(original, edited)
+        alignment = {
+            "sift_inlier_ratio": inlier_ratio,
+            "transform_difference": identity_penalty,
+        }
+        landmark_ratio = None
+        if inlier_ratio < 0.35:
+            from .landmarks import FaceLandmarks
+
+            model_path = data_root / "models" / "face_landmarker.task"
+            if model_path.is_file():
+                from .web import _registration_score
+
+                landmark_ratio, aligned = _registration_score(original, edited, FaceLandmarks(model_path))
+                alignment["landmark_inlier_ratio"] = landmark_ratio
         group_id = f"web_{before.name.removesuffix('_before' + before.suffix)}"
         source_relative = f"web_pairs/{group_id}/source.png"
         edited_relative = f"web_pairs/{group_id}/edited.png"
@@ -66,14 +80,14 @@ def build_pair_manifest(pair_dir: str | Path, data_root: str | Path, split: str 
         common = {
             "group_id": group_id, "split": split, "labels": [None, None, None, None],
             "dataset": "user_collected_before_after", "role": "weak_paired_retouch",
-            "alignment": {"sift_inlier_ratio": inlier_ratio, "transform_difference": identity_penalty},
+            "alignment": alignment,
         }
         source_record = {"sample_id": f"{group_id}_source", "path": source_relative, "presence": 0, **common}
         edited_record = {
             "sample_id": f"{group_id}_edited", "path": edited_relative, "pair_path": source_relative,
             "presence": 1, **common,
         }
-        if inlier_ratio < 0.35:
+        if inlier_ratio < 0.35 and (landmark_ratio is None or landmark_ratio < 0.5):
             continue
         source_quality = assess_record(source_record, "manifest.jsonl", data_root)
         edited_quality = assess_record(edited_record, "manifest.jsonl", data_root)
