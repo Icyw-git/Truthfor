@@ -232,7 +232,7 @@ def prepare_ffhqr_pairs(
     session = requests.Session()
     session.headers["User-Agent"] = "TruthFor-FFHQR-Research-Importer/1.0"
     pending_originals = {
-        index: metadata[f"{index:05d}"] for index in selected if not (image_root / f"{index:05d}" / "original.png").exists()
+        index: metadata[str(index)] for index in selected if not (image_root / f"{index:05d}" / "original.png").exists()
     }
     fetched_originals: dict[int, tuple[bytes, str, str]] = {}
     if original_base_url is not None:
