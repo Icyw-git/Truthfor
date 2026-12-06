@@ -97,7 +97,7 @@ def prepare_mirrorppr(
         source_data = download_file(
             f"{endpoint}/{sources[image_id]}", data_root / source_relative, session, timeout
         )
-        labels = [0, 0, None, None] if operation_scope == "eye" else [None, None, None, None]
+        labels = [0, None, None, None] if operation_scope == "eye" else [None, None, None, None]
         records.append({
             "sample_id": f"mirrorppr_{safe_id}_source",
             "path": source_relative,
