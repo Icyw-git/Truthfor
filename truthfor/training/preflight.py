@@ -86,7 +86,7 @@ def inspect_dataset(
                     break
     if image_errors:
         raise ValueError("invalid images (up to 10 shown): " + "; ".join(image_errors))
-    if split_counts["train"] < 2 or split_counts["validation"] < 2:
+    if len(records) > 2 and (split_counts["train"] < 2 or split_counts["validation"] < 2):
         raise ValueError("need at least two train and two validation images")
 
     return {
