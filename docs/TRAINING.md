@@ -23,6 +23,52 @@
 
 ## 显卡到位后
 
+### Linux 一键配置
+
+先安装 NVIDIA 驱动、`python3.11` 和 `uv`，然后在仓库根目录执行：
+
+```bash
+bash scripts/bootstrap_gpu.sh
+```
+
+脚本把虚拟环境、uv 缓存、PyTorch 权重缓存全部放在项目目录，不修改系统 Python。
+默认 PyTorch CUDA 索引为 `cu128`；若驱动要求其他版本，显式指定官方索引，例如：
+
+```bash
+CUDA_INDEX=https://download.pytorch.org/whl/cu126 bash scripts/bootstrap_gpu.sh
+```
+
+若显示 `CPU-only PyTorch installed` 或 `torch.cuda.is_available() == False`，先修环境，不要继续训练。
+
+### 数据检查与生成试训配置
+
+在 `configs/detector_v1.yaml` 中确认 `dataset.root` 和 `dataset.manifest`，清单内使用相对 `root` 的图片路径。
+准备好数据后执行：
+
+```bash
+.venv/bin/python -m truthfor.training.preflight \
+  --config configs/detector_v1.yaml \
+  --output configs/detector_v1_pilot.yaml \
+  --max-train-samples 2000
+```
+
+该命令检查文件存在性、图片解码、标签范围、同一原图跨 split 泄漏、各操作/强度分布、外部测试集隔离和 CUDA。
+不会修改图片或覆盖已存在的试训配置。通过后自动生成 `2000` 张、`2` 轮、`cuda` 的试训配置。
+它不会伪造缺失标签，也不能替代人工抽查人脸对齐、配对正确性和数据许可。
+
+### 小范围试训
+
+```bash
+bash scripts/run_pilot.sh
+```
+
+有 `tmux` 时自动在会话中运行；重新连接后用 `tmux attach -t truthfor-pilot` 查看。
+检查 `runs/detector_pilot/history.json`、`runs/pilot.log` 和 `nvidia-smi`。
+试训用于发现路径、显存、吞吐、NaN 和验证集错误，不用来选择最终模型或宣传精度。
+
+若显存不足，把生成的 `configs/detector_v1_pilot.yaml` 中 `batch_size` 从 24 降到 16 或 8，并按比例提高 `gradient_accumulation`。
+试训成功后，正式首轮建议约 24,000 张、20 轮，独立输出到 `runs/detector_v1`。
+
 先按显卡驱动的 CUDA 兼容性安装 PyTorch 官方轮子，不要盲目安装最新 CUDA toolkit。
 下面的 `cu128` 是示例索引，不是对所有显卡的固定要求：
 

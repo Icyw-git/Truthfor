@@ -22,6 +22,7 @@ from truthfor.training.manifest import (
     validate_manifest,
 )
 from truthfor.training.model import LightweightRetouchNet, ModelConfig
+from truthfor.training.preflight import create_pilot_config, inspect_dataset
 from truthfor.training.train import train
 
 
@@ -216,3 +217,35 @@ def test_weighted_sampler_and_relative_gpu_host_paths(tmp_path: Path) -> None:
     del broken[0]["sample_weight"]
     with pytest.raises(ValueError, match="all records"):
         make_weighted_sampler(broken, seed=42, epoch=0)
+
+
+def test_preflight_dataset_and_pilot_config(tmp_path: Path) -> None:
+    records = _write_dataset(tmp_path)
+    base = _config(tmp_path, records)
+    config = yaml.safe_load(base.read_text(encoding="utf-8"))
+    config["dataset"]["root"] = str(tmp_path)
+    for record in records:
+        record["path"] = Path(record["path"]).name
+    manifest = Path(config["dataset"]["manifest"])
+    manifest.write_text("\n".join(json.dumps(record) for record in records) + "\n", encoding="utf-8")
+    base.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+    report = inspect_dataset(records, manifest, tmp_path, image_checks=4)
+    assert report["split_images"] == {"train": 8, "validation": 4}
+    assert report["split_groups"] == {"train": 8, "validation": 4}
+    assert report["image_checks"] == 4
+
+    pilot_path = tmp_path / "pilot.yaml"
+    pilot = create_pilot_config(base, pilot_path, max_train_samples=2000)
+    assert pilot["epochs"] == 2
+    assert pilot["device"] == "cuda"
+    assert pilot["warmup_epochs"] == 0
+    assert pilot["dataset"]["max_train_samples"] == 2000
+    with pytest.raises(FileExistsError, match="refusing to overwrite"):
+        create_pilot_config(base, pilot_path)
+
+
+def test_preflight_rejects_missing_image(tmp_path: Path) -> None:
+    records = _write_dataset(tmp_path)
+    records[0]["path"] = str(tmp_path / "missing.png")
+    with pytest.raises(ValueError, match="missing image files"):
+        inspect_dataset(records, tmp_path / "manifest.jsonl", None)
