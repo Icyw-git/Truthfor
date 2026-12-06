@@ -29,10 +29,16 @@ def load_config(path: str | Path) -> dict:
     return config
 
 
-def _loss(predictions: dict[str, torch.Tensor], labels: torch.Tensor, config: dict):
+def _loss(
+    predictions: dict[str, torch.Tensor],
+    labels: torch.Tensor,
+    config: dict,
+    presence_labels: torch.Tensor | None = None,
+):
     return multitask_retouch_loss(
         predictions,
         labels,
+        presence_labels,
         gamma=float(config["loss"]["type_focal_gamma"]),
         type_weight=float(config["loss"]["type_weight"]),
         binary_weight=float(config["loss"]["binary_weight"]),
@@ -54,16 +60,23 @@ def validate(model: torch.nn.Module, loader: DataLoader, device: torch.device, c
     grade_logits = []
     presence_logits = []
     labels = []
+    presence_labels = []
     for batch in loader:
         images = batch["image"].to(device, non_blocking=True)
         targets = batch["labels"].to(device, non_blocking=True)
         predictions = model(images)
-        _, metrics = _loss(predictions, targets, config)
+        _, metrics = _loss(predictions, targets, config, batch["presence"].to(device, non_blocking=True))
         losses.append(metrics)
         grade_logits.append(predictions["grades"].float().cpu().numpy())
         presence_logits.append(predictions["presence"].float().cpu().numpy())
         labels.append(targets.cpu().numpy())
-    result = evaluate_predictions(np.concatenate(grade_logits), np.concatenate(presence_logits), np.concatenate(labels))
+        presence_labels.append(batch["presence"].numpy())
+    result = evaluate_predictions(
+        np.concatenate(grade_logits),
+        np.concatenate(presence_logits),
+        np.concatenate(labels),
+        np.concatenate(presence_labels),
+    )
     result["loss"] = _mean_metrics(losses)["loss"]
     return result
 
@@ -224,7 +237,7 @@ def train(
                 group_size = min(accumulation, len(train_loader) - group_start)
                 with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=amp_enabled):
                     predictions = model(images)
-                    loss, metrics = _loss(predictions, labels, config)
+                    loss, metrics = _loss(predictions, labels, config, batch["presence"].to(device))
                     scaled_loss = loss / group_size
                 scaler.scale(scaled_loss).backward()
                 train_metrics.append(metrics)

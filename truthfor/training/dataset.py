@@ -7,7 +7,7 @@ from torch.utils.data import Dataset
 
 from ..imageio import read_image
 from .augment import BenignAugmentConfig, apply_benign_augmentation
-from .manifest import normalize_labels, resolve_record_path
+from .manifest import normalize_labels, presence_target, resolve_record_path
 
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
@@ -57,6 +57,7 @@ class RetouchDataset(Dataset):
             raise ValueError("dataset is empty")
         for record in records:
             normalize_labels(record["labels"])
+            presence_target(record)
 
     def __len__(self) -> int:
         return len(self.records)
@@ -79,6 +80,7 @@ class RetouchDataset(Dataset):
         return {
             "image": torch.from_numpy(np.ascontiguousarray(array.transpose(2, 0, 1))),
             "labels": torch.from_numpy(labels),
+            "presence": torch.tensor(presence_target(record), dtype=torch.int64),
             "sample_id": record["sample_id"],
         }
 
@@ -90,6 +92,7 @@ def collate_retouch_batch(items: list[dict]) -> dict[str, torch.Tensor]:
     return {
         "image": torch.stack([item["image"] for item in items]),
         "labels": torch.stack([item["labels"] for item in items]),
+        "presence": torch.stack([item["presence"] for item in items]),
         "sample_id": [item["sample_id"] for item in items],
     }
 

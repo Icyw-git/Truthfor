@@ -17,10 +17,12 @@ from truthfor.training.export import export_onnx
 from truthfor.training.losses import multitask_retouch_loss
 from truthfor.training.manifest import (
     make_weighted_sampler,
+    presence_target,
     resolve_record_path,
     stratified_indices,
     validate_manifest,
 )
+from truthfor.training.metrics import evaluate_predictions
 from truthfor.training.model import LightweightRetouchNet, ModelConfig
 from truthfor.training.preflight import create_pilot_config, inspect_dataset
 from truthfor.training.tracking import MetricTracker, _public_config
@@ -89,6 +91,30 @@ def test_multilabel_unknown_values_are_masked() -> None:
     multi_loss, metrics = multitask_retouch_loss(predictions, multi_label)
     assert torch.isfinite(multi_loss)
     assert metrics["presence_loss"] > 0
+
+
+def test_explicit_presence_does_not_invent_operation_labels() -> None:
+    record = {"labels": [None] * 4, "presence": 1}
+    assert presence_target(record) == 1
+    assert presence_target({"labels": [None] * 4}) == -1
+    with pytest.raises(ValueError, match="conflicts"):
+        presence_target({"labels": [0, 0, 0, 0], "presence": 1})
+
+    predictions = {
+        "grades": torch.zeros(2, 4, 4, requires_grad=True),
+        "presence": torch.zeros(2, requires_grad=True),
+    }
+    loss, _ = multitask_retouch_loss(
+        predictions, torch.full((2, 4), -1), torch.tensor([0, 1])
+    )
+    loss.backward()
+    assert torch.count_nonzero(predictions["grades"].grad) == 0
+    assert predictions["presence"].grad is not None
+    metrics = evaluate_predictions(
+        np.zeros((2, 4, 4)), np.array([-1.0, 1.0]), np.full((2, 4), -1), np.array([0, 1])
+    )
+    assert metrics["presence_average_precision"] == 1.0
+    assert metrics["binary_average_precision"] is None
 
 
 def test_letterbox_preserves_aspect_ratio_and_normalized_padding() -> None:

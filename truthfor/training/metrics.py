@@ -17,7 +17,10 @@ def _average_binary_metric(labels: np.ndarray, scores: np.ndarray, metric) -> fl
 
 
 def evaluate_predictions(
-    grade_logits: np.ndarray, presence_logits: np.ndarray, labels: np.ndarray
+    grade_logits: np.ndarray,
+    presence_logits: np.ndarray,
+    labels: np.ndarray,
+    presence_labels: np.ndarray | None = None,
 ) -> dict:
     labels = np.asarray(labels, dtype=np.int64)
     grade_logits = np.asarray(grade_logits, dtype=np.float64)
@@ -53,9 +56,16 @@ def evaluate_predictions(
             tasks[f"{name}_grade_mae"] = None
         tasks[f"{name}_labeled_samples"] = int(known.sum())
 
-    fully_known = (labels >= 0).all(axis=1)
-    presence_target = (labels[fully_known] > 0).any(axis=1).astype(np.int64)
-    presence_scores = presence_logits[fully_known]
+    if presence_labels is None:
+        known_presence = (labels >= 0).all(axis=1)
+        targets = (labels > 0).any(axis=1).astype(np.int64)
+    else:
+        targets = np.asarray(presence_labels, dtype=np.int64)
+        if targets.shape != (len(labels),):
+            raise ValueError("presence_labels must have shape [N]")
+        known_presence = targets >= 0
+    presence_target = targets[known_presence]
+    presence_scores = presence_logits[known_presence]
     presence_ap = None
     presence_auc = None
     if np.unique(presence_target).size == 2:
@@ -68,6 +78,6 @@ def evaluate_predictions(
         "grade_mae": float(np.mean(absolute_errors)) if absolute_errors else None,
         "presence_average_precision": presence_ap,
         "presence_roc_auc": presence_auc,
-        "presence_labeled_samples": int(fully_known.sum()),
+        "presence_labeled_samples": int(known_presence.sum()),
         **tasks,
     }

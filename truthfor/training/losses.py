@@ -7,6 +7,7 @@ import torch.nn.functional as F
 def multitask_retouch_loss(
     predictions: dict[str, torch.Tensor],
     labels: torch.Tensor,
+    presence_labels: torch.Tensor | None = None,
     gamma: float = 1.5,
     type_weight: float = 1.0,
     binary_weight: float = 0.35,
@@ -41,9 +42,14 @@ def multitask_retouch_loss(
         type_losses.append(focal + grade_weight * (ce + grade_tolerance * ordinal))
     type_loss = torch.stack(type_losses).mean() if type_losses else grades.sum() * 0.0
 
-    presence_valid = known.all(dim=1)
+    if presence_labels is None:
+        presence_valid = known.all(dim=1)
+        presence_target = (safe_labels > 0).any(dim=1).long()
+    else:
+        presence_valid = presence_labels >= 0
+        presence_target = presence_labels.clamp(min=0)
     if presence_valid.any():
-        target = (safe_labels[presence_valid] > 0).any(dim=1).float()
+        target = presence_target[presence_valid].float()
         presence_loss = F.binary_cross_entropy_with_logits(predictions["presence"][presence_valid], target)
     else:
         presence_loss = grades.sum() * 0.0

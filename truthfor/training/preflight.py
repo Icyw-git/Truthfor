@@ -12,13 +12,18 @@ import torch
 import yaml
 from PIL import Image
 
-from .manifest import TASK_NAMES, load_manifest, resolve_record_path
+from .manifest import TASK_NAMES, load_manifest, presence_target, resolve_record_path
 from .train import load_config
 
 
 def _check_pilot_coverage(records: list[dict], max_train_samples: int) -> None:
     for split, limit in (("train", max_train_samples), ("validation", None)):
         selected = [record for record in records if record["split"] == split][:limit]
+        explicit_presence = any(record.get("presence") is not None for record in selected)
+        if explicit_presence:
+            if len({presence_target(record) for record in selected}) < 2:
+                raise ValueError(f"pilot {split} subset lacks both presence classes")
+            continue
         for task_index, task in enumerate(TASK_NAMES):
             known = [record["labels"][task_index] for record in selected if record["labels"][task_index] is not None]
             if len({value > 0 for value in known}) < 2:
@@ -56,6 +61,9 @@ def inspect_dataset(
         split = record["split"]
         split_counts[split] += 1
         split_groups[split].add(record["group_id"])
+        target = presence_target(record)
+        if target >= 0:
+            task_positive[split]["presence"] += target
         for task, value in zip(TASK_NAMES, record["labels"], strict=True):
             if value is not None:
                 grade_counts[split][f"{task}_grade_{value}"] += 1
@@ -106,13 +114,16 @@ def create_pilot_config(base_config_path: str | Path, output_path: str | Path, m
     if max_train_samples < 2:
         raise ValueError("pilot max_train_samples must be at least two")
     config = load_config(base_config_path)
+    pilot_output = "runs/detector_pilot"
+    if str(config.get("output", "")).startswith("runs/"):
+        pilot_output = config["output"].removesuffix("/") + "_pilot"
     config.update(
         device="cuda",
         epochs=2,
         warmup_epochs=0,
         patience=2,
         resume="",
-        output="runs/detector_pilot",
+        output=pilot_output,
     )
     config["dataset"]["max_train_samples"] = max_train_samples
     output = Path(output_path)

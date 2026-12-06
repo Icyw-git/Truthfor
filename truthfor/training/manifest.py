@@ -21,6 +21,26 @@ def normalize_labels(labels: Iterable[int | None]) -> list[int | None]:
     return [None if value is None else int(value) for value in values]
 
 
+def normalize_presence_label(value: int | None) -> int | None:
+    if value is not None and value not in (0, 1):
+        raise ValueError("presence must be 0, 1, or null")
+    return value
+
+
+def presence_target(record: dict) -> int:
+    explicit = normalize_presence_label(record.get("presence"))
+    labels = normalize_labels(record["labels"])
+    if explicit is not None:
+        if all(value is not None for value in labels):
+            derived = int(any(value > 0 for value in labels))
+            if explicit != derived:
+                raise ValueError("presence conflicts with the four operation labels")
+        return explicit
+    if all(value is not None for value in labels):
+        return int(any(value > 0 for value in labels))
+    return -1
+
+
 def validate_manifest(records: list[dict]) -> None:
     identifiers: set[str] = set()
     groups: dict[str, str] = {}
@@ -41,6 +61,7 @@ def validate_manifest(records: list[dict]) -> None:
         for value in normalize_labels(record["labels"]):
             if value is not None and value not in (0, 1, 2, 3):
                 raise ValueError(f"invalid grade: {value}")
+        presence_target(record)
         identifiers.add(record["sample_id"])
         paths.add(record["path"])
 

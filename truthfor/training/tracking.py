@@ -86,6 +86,7 @@ def _public_config(config: dict) -> dict:
         "loss",
         "augmentation",
         "selection_metric",
+        "task",
     )
     public = {key: config[key] for key in keys if key in config}
     forbidden_fragments = ("key", "token", "secret", "password")
