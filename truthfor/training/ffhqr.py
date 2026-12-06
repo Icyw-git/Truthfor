@@ -43,7 +43,7 @@ def select_indices(metadata: dict, train: int, validation: int, test: int, seed:
         start = {"train": 0, "validation": 56000, "test": 63000}[split]
         indices = list(range(start, start + 1000))
         rng.shuffle(indices)
-        available = [index for index in indices if str(index) in metadata]
+        available = [index for index in indices if str(index) in metadata or f"{index:05d}" in metadata]
         if len(available) < count:
             raise ValueError(f"not enough metadata entries for {split}")
         selected.extend(available[:count])
@@ -216,6 +216,7 @@ def prepare_ffhqr_pairs(
     max_scan_bytes: int = 2_000_000_000,
 ) -> Path:
     metadata = load_metadata(metadata_path)
+    metadata = {str(int(key)): value for key, value in metadata.items()}
     root = Path(data_root).resolve()
     image_root = root / "ffhqr_pairs"
     selected = select_indices(metadata, train, validation, test, seed) if indices is None else sorted(set(indices))
