@@ -1,0 +1,29 @@
+{
+  "task_order": ["eye_enlarge", "face_lift", "smoothing", "whitening"],
+  "grade_values": [0, 1, 2, 3],
+  "api_values": ["megvii", "tencent", "alibaba"],
+  "split_values": ["train", "validation", "test"],
+  "required_fields": ["sample_id", "path", "group_id", "split", "labels"],
+  "external_evaluation": {
+    "faldetector": {
+      "role": "external_liquify_test_only",
+      "original_labels": [null, 0, null, null],
+      "modified_labels": [null, 1, null, null],
+      "reference": "modified flow, not paired original pixels"
+    }
+  },
+  "invariances": [
+    "jpeg_quality_65_to_100",
+    "webp_quality_65_to_100",
+    "resize_0.65_to_1.5",
+    "global_tone_and_exposure",
+    "camera_denoise_and_sharpening"
+  ],
+  "deployment": {
+    "global_input_size": "letterboxed face crop, 384",
+    "native_resolution_patch_size": 256,
+    "onnx_dynamic_spatial_axes": true,
+    "int8_calibration_split": "train"
+  }
+}
+

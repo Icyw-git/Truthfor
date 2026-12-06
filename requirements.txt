@@ -1,0 +1,17 @@
+numpy>=2.1
+scipy>=1.15
+pillow>=11.0
+scikit-image>=0.25
+opencv-python-headless>=4.10,<5
+piexif>=1.1.3
+streamlit>=1.45
+pytest>=9.0
+
+# Training/export extras (not needed for the original classical detector UI).
+torch>=2.6
+torchvision>=0.21
+scikit-learn>=1.6
+PyYAML>=6.0
+onnx>=1.17
+onnxruntime>=1.20
+

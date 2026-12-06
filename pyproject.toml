@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "truthfor"
+version = "0.1.0"
+description = "Photo retouch detection and approximate restoration"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.1",
+    "scipy>=1.15",
+    "pillow>=11.0",
+    "scikit-image>=0.25",
+    "opencv-python-headless>=4.10,<5",
+    "piexif>=1.1.3",
+    "streamlit>=1.45",
+]
+
+[project.optional-dependencies]
+training = [
+    "torch>=2.6",
+    "torchvision>=0.21",
+    "scikit-learn>=1.6",
+    "pyyaml>=6.0",
+    "onnx>=1.17",
+    "onnxruntime>=1.20",
+]
+dev = ["pytest>=9.0", "ruff>=0.17"]
+
+[tool.setuptools.packages.find]
+include = ["truthfor*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -p no:cacheprovider"
+
