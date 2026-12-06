@@ -118,6 +118,37 @@ def prepare_faldetector(root: str | Path, output: str | Path) -> list[dict]:
     return records
 
 
+def prepare_ffhq_negatives(
+    root: str | Path,
+    output: str | Path,
+    exclude_group_ids: Iterable[str] = (),
+    seed: int = 42,
+) -> list[dict]:
+    root = Path(root)
+    excluded = set(exclude_group_ids)
+    records = []
+    for image_path in sorted(root.glob("*.png")):
+        group_id = f"ffhq_{image_path.stem}"
+        if group_id in excluded:
+            continue
+        records.append(
+            {
+                "sample_id": f"ffhq_negative_{image_path.stem}",
+                "path": str(image_path.resolve()),
+                "group_id": group_id,
+                "split": grouped_hash_split(group_id, seed=seed),
+                "labels": [0, 0, 0, 0],
+                "presence": 0,
+                "dataset": "ffhq_original",
+                "role": "clean_negative",
+            }
+        )
+    if not records:
+        raise ValueError(f"no FFHQ negatives found under {root}")
+    write_manifest(records, output)
+    return records
+
+
 def grouped_hash_split(
     group_id: str, seed: int = 42, train: float = 0.8, validation: float = 0.1
 ) -> str:
