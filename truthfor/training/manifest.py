@@ -44,15 +44,19 @@ def presence_target(record: dict) -> int:
 def validate_manifest(records: list[dict]) -> None:
     identifiers: set[str] = set()
     groups: dict[str, str] = {}
-    paths: set[str] = set()
+    path_roles: dict[str, str] = {}
     for record in records:
         for field in ("sample_id", "path", "group_id", "split", "labels"):
             if field not in record:
                 raise ValueError(f"missing field: {field}")
         if record["sample_id"] in identifiers:
             raise ValueError(f"duplicate sample_id: {record['sample_id']}")
-        if record["path"] in paths:
-            raise ValueError(f"duplicate path: {record['path']}")
+        role = str(record.get("role", ""))
+        if record["path"] in path_roles:
+            if path_roles[record["path"]] != role or role != "external_test":
+                raise ValueError(f"duplicate path: {record['path']}")
+        else:
+            path_roles[record["path"]] = role
         if record["split"] not in VALID_SPLITS:
             raise ValueError(f"invalid split: {record['split']}")
         previous = groups.setdefault(record["group_id"], record["split"])
@@ -63,7 +67,6 @@ def validate_manifest(records: list[dict]) -> None:
                 raise ValueError(f"invalid grade: {value}")
         presence_target(record)
         identifiers.add(record["sample_id"])
-        paths.add(record["path"])
 
 
 def resolve_record_path(record: dict, manifest_path: str | Path, data_root: str | Path | None = None) -> Path:

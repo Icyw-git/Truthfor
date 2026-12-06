@@ -15,3 +15,18 @@ def test_ffhq_negatives_exclude_ffhqr_groups_and_split_by_group(tmp_path) -> Non
     assert all(record["labels"] == [0, 0, 0, 0] for record in records)
     assert all(record["presence"] == 0 for record in records)
     assert len({record["group_id"] for record in records}) == 2
+
+
+def test_external_test_may_reuse_an_image_path(tmp_path) -> None:
+    from truthfor.training.manifest import write_manifest
+
+    record = {
+        "sample_id": "case_a",
+        "path": "same.png",
+        "group_id": "case_a",
+        "split": "test",
+        "labels": [None, None, None, None],
+        "presence": 0,
+        "role": "external_test",
+    }
+    write_manifest([record, {**record, "sample_id": "case_b", "group_id": "case_b"}], tmp_path / "test.jsonl")
