@@ -18,6 +18,7 @@ from .losses import multitask_retouch_loss
 from .manifest import load_manifest, make_weighted_sampler
 from .metrics import evaluate_predictions
 from .model import LightweightRetouchNet, ModelConfig, count_parameters
+from .tracking import MetricTracker
 
 
 def load_config(path: str | Path) -> dict:
@@ -170,6 +171,10 @@ def train(
         model = torch.compile(model)
     output = Path(config["output"])
     output.mkdir(parents=True, exist_ok=True)
+    config["_train_images"] = len(train_records)
+    config["_validation_images"] = len(validation_records)
+    config["_model_parameters"] = count_parameters(getattr(model, "_orig_mod", model))
+    tracker = MetricTracker(config, output, device.type, enabled=not smoke)
     (output / "resolved_config.yaml").write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
     start_epoch = 0
     best_score = -math.inf
@@ -202,48 +207,55 @@ def train(
     if accumulation < 1:
         raise ValueError("gradient_accumulation must be at least one")
     selection_key = str(config["selection_metric"]).removeprefix("validation_")
-    for epoch in range(start_epoch, epochs):
-        train_set.set_epoch(epoch)
-        generator = torch.Generator().manual_seed(seed + epoch)
-        sampler = make_weighted_sampler(train_records, seed, epoch)
-        train_loader = DataLoader(train_set, batch_size=batch_size, shuffle=sampler is None, sampler=sampler, num_workers=workers, collate_fn=collate_retouch_batch, pin_memory=device.type == "cuda", generator=generator)
-        model.train()
-        started = time.perf_counter()
-        train_metrics = []
-        optimizer.zero_grad(set_to_none=True)
-        for index, batch in enumerate(train_loader):
-            images = batch["image"].to(device)
-            labels = batch["labels"].to(device)
-            group_start = (index // accumulation) * accumulation
-            group_size = min(accumulation, len(train_loader) - group_start)
-            with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=amp_enabled):
-                predictions = model(images)
-                loss, metrics = _loss(predictions, labels, config)
-                scaled_loss = loss / group_size
-            scaler.scale(scaled_loss).backward()
-            train_metrics.append(metrics)
-            should_step = (index + 1) % accumulation == 0 or index + 1 == len(train_loader)
-            if should_step:
-                scaler.unscale_(optimizer)
-                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-                scaler.step(optimizer)
-                scaler.update()
-                optimizer.zero_grad(set_to_none=True)
-        validation_metrics = validate(getattr(model, "_orig_mod", model), validation_loader, device, config)
-        scheduler.step()
-        score = validation_metrics.get(selection_key)
-        if score is None or not math.isfinite(float(score)):
-            raise ValueError(f"selection metric is unavailable: {selection_key}; add both classes to validation")
-        improved = float(score) > best_score
-        best_score = max(best_score, float(score))
-        epochs_without_improvement = 0 if improved else epochs_without_improvement + 1
-        history.append({"epoch": epoch, "train": _mean_metrics(train_metrics), "validation": validation_metrics, "learning_rate": float(optimizer.param_groups[0]["lr"]), "seconds": time.perf_counter() - started, "device": str(device)})
-        state = _checkpoint(model, optimizer, scheduler, scaler, config, epoch, best_score, epochs_without_improvement)
-        _save_checkpoint(state, output / "last.pt")
-        if improved:
-            _save_checkpoint(state, output / "best.pt")
-        if epochs_without_improvement > int(config["patience"]):
-            break
+    try:
+        for epoch in range(start_epoch, epochs):
+            train_set.set_epoch(epoch)
+            generator = torch.Generator().manual_seed(seed + epoch)
+            sampler = make_weighted_sampler(train_records, seed, epoch)
+            train_loader = DataLoader(train_set, batch_size=batch_size, shuffle=sampler is None, sampler=sampler, num_workers=workers, collate_fn=collate_retouch_batch, pin_memory=device.type == "cuda", generator=generator)
+            model.train()
+            started = time.perf_counter()
+            train_metrics = []
+            optimizer.zero_grad(set_to_none=True)
+            for index, batch in enumerate(train_loader):
+                images = batch["image"].to(device)
+                labels = batch["labels"].to(device)
+                group_start = (index // accumulation) * accumulation
+                group_size = min(accumulation, len(train_loader) - group_start)
+                with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=amp_enabled):
+                    predictions = model(images)
+                    loss, metrics = _loss(predictions, labels, config)
+                    scaled_loss = loss / group_size
+                scaler.scale(scaled_loss).backward()
+                train_metrics.append(metrics)
+                should_step = (index + 1) % accumulation == 0 or index + 1 == len(train_loader)
+                if should_step:
+                    scaler.unscale_(optimizer)
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    scaler.step(optimizer)
+                    scaler.update()
+                    optimizer.zero_grad(set_to_none=True)
+            validation_metrics = validate(getattr(model, "_orig_mod", model), validation_loader, device, config)
+            scheduler.step()
+            score = validation_metrics.get(selection_key)
+            if score is None or not math.isfinite(float(score)):
+                raise ValueError(f"selection metric is unavailable: {selection_key}; add both classes to validation")
+            improved = float(score) > best_score
+            best_score = max(best_score, float(score))
+            epochs_without_improvement = 0 if improved else epochs_without_improvement + 1
+            epoch_record = {"epoch": epoch, "train": _mean_metrics(train_metrics), "validation": validation_metrics, "learning_rate": float(optimizer.param_groups[0]["lr"]), "seconds": time.perf_counter() - started, "device": str(device), "train_images": len(train_records)}
+            history.append(epoch_record)
+            (output / "history.json").write_text(json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8")
+            tracker.log_epoch(epoch_record, device.type)
+            state = _checkpoint(model, optimizer, scheduler, scaler, config, epoch, best_score, epochs_without_improvement)
+            _save_checkpoint(state, output / "last.pt")
+            if improved:
+                _save_checkpoint(state, output / "best.pt")
+            print(json.dumps(epoch_record, ensure_ascii=False), flush=True)
+            if epochs_without_improvement > int(config["patience"]):
+                break
+    finally:
+        tracker.finish()
     (output / "history.json").write_text(json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8")
     return output / "best.pt"
 
@@ -254,7 +266,16 @@ def main() -> None:
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"))
     parser.add_argument("--resume")
+    parser.add_argument("--tracking", choices=("disabled", "online", "offline", "local"))
     args = parser.parse_args()
+    if args.tracking:
+        config = load_config(args.config)
+        config.setdefault("tracking", {})["mode"] = args.tracking
+        output = Path(config["output"])
+        output.mkdir(parents=True, exist_ok=True)
+        tracking_config = output / "resolved_config.yaml"
+        tracking_config.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+        args.config = str(tracking_config)
     checkpoint = train(args.config, smoke=args.smoke, device_override=args.device, resume=args.resume)
     print(checkpoint)
 

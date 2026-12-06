@@ -23,6 +23,7 @@ from truthfor.training.manifest import (
 )
 from truthfor.training.model import LightweightRetouchNet, ModelConfig
 from truthfor.training.preflight import create_pilot_config, inspect_dataset
+from truthfor.training.tracking import MetricTracker, _public_config
 from truthfor.training.train import train
 
 
@@ -249,3 +250,32 @@ def test_preflight_rejects_missing_image(tmp_path: Path) -> None:
     records[0]["path"] = str(tmp_path / "missing.png")
     with pytest.raises(ValueError, match="missing image files"):
         inspect_dataset(records, tmp_path / "manifest.jsonl", None)
+
+
+def test_tracker_disabled_does_not_import_swanlab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(__import__("sys").modules, "swanlab", None)
+    tracker = MetricTracker({"tracking": {"mode": "disabled"}}, tmp_path, "cpu")
+    assert tracker.run is None
+    tracker.finish()
+
+
+def test_tracker_online_requires_environment_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SWANLAB_API_KEY", raising=False)
+    with pytest.raises(ValueError, match="SWANLAB_API_KEY"):
+        MetricTracker({"tracking": {"mode": "online"}}, tmp_path, "cpu")
+
+
+def test_tracker_public_config_excludes_paths_and_secrets() -> None:
+    config = {
+        "learning_rate": 0.0003,
+        "tracking": {"mode": "online"},
+        "dataset": {"root": "/private/faces", "manifest": "/private/manifest.jsonl"},
+        "api_key": "not-for-upload",
+        "_train_images": 2,
+        "_validation_images": 2,
+        "_model_parameters": 10,
+    }
+    public = _public_config(config)
+    assert "dataset" not in public
+    assert "api_key" not in public
+    assert public["learning_rate"] == 0.0003

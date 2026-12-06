@@ -40,6 +40,20 @@ CUDA_INDEX=https://download.pytorch.org/whl/cu126 bash scripts/bootstrap_gpu.sh
 
 若显示 `CPU-only PyTorch installed` 或 `torch.cuda.is_available() == False`，先修环境，不要继续训练。
 
+## SwanLab 训练记录
+
+默认 `tracking.mode: offline`，仅在实验目录记录，不上传。不会上传原始人脸、图片路径或数据集内容。
+如需同步 loss、验证 AP、学习率、吞吐和显存到 SwanLab：
+
+```bash
+uv pip install --python .venv/bin/python swanlab  # 新环境已随 requirements 安装
+read -s SWANLAB_API_KEY; export SWANLAB_API_KEY
+.venv/bin/python -m truthfor.training.train --config configs/detector_v1_pilot.yaml --device cuda --tracking online
+```
+
+API Key 只放在 shell 环境，不写入 YAML、命令参数、Git 或 SwanLab 配置。
+`--tracking offline` 或 `local` 用于无密钥调试，`--tracking disabled` 完全关闭。
+
 ### 数据检查与生成试训配置
 
 在 `configs/detector_v1.yaml` 中确认 `dataset.root` 和 `dataset.manifest`，清单内使用相对 `root` 的图片路径。

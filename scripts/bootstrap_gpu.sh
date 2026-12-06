@@ -16,7 +16,7 @@ export TORCH_HOME="$ROOT/models/torch"
 export HF_HOME="$ROOT/.cache/huggingface"
 
 uv venv .venv --python "$PYTHON_BIN"
-uv pip install --python .venv/bin/python -r requirements.txt
+uv pip install --python .venv/bin/python -r requirements.txt --torch-backend=cpu
 uv pip install --python .venv/bin/python --reinstall torch torchvision --index-url "$CUDA_INDEX"
 uv pip install --python .venv/bin/python -e . --no-deps
 .venv/bin/python -c 'import torch; assert torch.cuda.is_available(), "CPU-only PyTorch installed"; print(torch.__version__, torch.cuda.get_device_name(0))'

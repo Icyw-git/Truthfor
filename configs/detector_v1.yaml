@@ -43,4 +43,9 @@ dataset:
   max_train_samples: 0
 selection_metric: validation_binary_average_precision
 output: runs/detector_v1
+tracking:
+  # offline/local never upload; online requires SWANLAB_API_KEY in the environment.
+  mode: offline
+  project: TruthFor
+  experiment_name: detector_v1
 
