@@ -62,6 +62,7 @@ def build_pair_manifest(pair_dir: str | Path, data_root: str | Path, split: str 
             "transform_difference": identity_penalty,
         }
         landmark_ratio = None
+        landmark_difference = None
         if inlier_ratio < 0.35:
             from .landmarks import FaceLandmarks
 
@@ -71,6 +72,10 @@ def build_pair_manifest(pair_dir: str | Path, data_root: str | Path, split: str 
 
                 landmark_ratio, aligned = _registration_score(original, edited, FaceLandmarks(model_path))
                 alignment["landmark_inlier_ratio"] = landmark_ratio
+                if landmark_ratio >= 0.5:
+                    aligned, inlier_ratio, landmark_difference = _aligned_metrics(original, aligned)
+                    alignment["registered_sift_inlier_ratio"] = inlier_ratio
+                    alignment["registered_transform_difference"] = landmark_difference
         group_id = f"web_{before.name.removesuffix('_before' + before.suffix)}"
         source_relative = f"web_pairs/{group_id}/source.png"
         edited_relative = f"web_pairs/{group_id}/edited.png"
@@ -87,7 +92,8 @@ def build_pair_manifest(pair_dir: str | Path, data_root: str | Path, split: str 
             "sample_id": f"{group_id}_edited", "path": edited_relative, "pair_path": source_relative,
             "presence": 1, **common,
         }
-        if inlier_ratio < 0.35 and (landmark_ratio is None or landmark_ratio < 0.5):
+        registered = landmark_ratio is not None and landmark_ratio >= 0.5
+        if not registered and inlier_ratio < 0.35:
             continue
         source_quality = assess_record(source_record, "manifest.jsonl", data_root)
         edited_quality = assess_record(edited_record, "manifest.jsonl", data_root)

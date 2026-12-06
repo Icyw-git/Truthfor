@@ -26,7 +26,10 @@ class FaceLandmarks:
     def detect(self, rgb: np.ndarray) -> np.ndarray | None:
         height, width = rgb.shape[:2]
         scale = min(1.0, 1024 / max(height, width))
-        resized = cv2.resize(rgb, (round(width * scale), round(height * scale)), interpolation=cv2.INTER_AREA)
+        if scale < 1.0:
+            resized = cv2.resize(rgb, (round(width * scale), round(height * scale)), interpolation=cv2.INTER_AREA)
+        else:
+            resized = rgb
         image = self.mp.Image(image_format=self.mp.ImageFormat.SRGB, data=np.ascontiguousarray(resized))
         result = self.detector.detect(image)
         if len(result.face_landmarks) != 1:
