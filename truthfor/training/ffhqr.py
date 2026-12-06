@@ -70,7 +70,7 @@ def _member_index(name: str) -> int | None:
 
 
 def _stream_members(url: str, wanted: set[str], session: requests.Session, timeout: float):
-    with session.get(url, stream=True, timeout=timeout) as response:
+    with session.get(url, stream=True, timeout=timeout, headers={"Accept-Encoding": "identity"}) as response:
         response.raise_for_status()
         with tarfile.open(fileobj=response.raw, mode="r|") as archive:
             for member in archive:
@@ -109,7 +109,7 @@ def _fetch_retouched(
     index: int, session: requests.Session, timeout: float, max_scan_bytes: int
 ) -> tuple[bytes, str]:
     url = f"{FFHQR_BASE_URL}/ffhqr.part{index // 10000 + 1}.tar"
-    with session.get(url, stream=True, timeout=timeout) as response:
+    with session.get(url, stream=True, timeout=timeout, headers={"Accept-Encoding": "identity"}) as response:
         response.raise_for_status()
         scanned = 0
         with tarfile.open(fileobj=response.raw, mode="r|") as archive:

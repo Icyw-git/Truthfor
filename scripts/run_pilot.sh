@@ -11,7 +11,10 @@ test -f "$CONFIG" || { echo "Missing $CONFIG. Run truthfor.training.preflight fi
 
 if command -v tmux >/dev/null; then
   mkdir -p runs
-exec tmux new-session -s truthfor-pilot ".venv/bin/python -m truthfor.training.train --config '$CONFIG' --device cuda ${TRACKING:+--tracking '$TRACKING'} 2>&1 | tee runs/pilot.log"
+  if [[ -n "${TRACKING:-}" ]]; then
+    exec tmux new-session -s truthfor-pilot ".venv/bin/python -m truthfor.training.train --config '$CONFIG' --device cuda --tracking '$TRACKING' 2>&1 | tee runs/pilot.log"
+  fi
+  exec tmux new-session -s truthfor-pilot ".venv/bin/python -m truthfor.training.train --config '$CONFIG' --device cuda 2>&1 | tee runs/pilot.log"
 fi
 
 mkdir -p runs

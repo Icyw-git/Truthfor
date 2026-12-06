@@ -55,6 +55,45 @@ read -s SWANLAB_API_KEY; export SWANLAB_API_KEY
 
 API Key 只放在 shell 环境，不写入 YAML、命令参数、Git 或 SwanLab 配置。
 `--tracking offline` 或 `local` 用于无密钥调试，`--tracking disabled` 完全关闭。
+运行 `TRACKING=online bash scripts/run_pilot.sh configs/ffhqr_v1_pilot.yaml` 可把试训同步到 SwanLab；密钥仍需先读取到 shell 环境。
+
+## FFHQR 配对小样本
+
+这条路径只训练整体专业修图 `presence`，不把专业修图映射成四项操作或强度。
+它复用同一个 MobileNetV3-Small 和整体输出头；四个操作标签保持 `null`，所以不会产生四类 AP。
+FFHQ 与 FFHQR 均限非商业用途，需保留作者署名和许可；详见 `docs/DATA_RECIPE.md`。
+
+先获取官方 `ffhq-dataset-v1.json` 和 FFHQ 许可，保存为 `data/ffhq_meta/`。
+官方下载器见 https://github.com/NVlabs/ffhq-dataset 。AutoDL 直连 Google Drive 超时时，
+可以使用已经核对过官方像素 MD5 的镜像读取无损 WebP 原图分片，并重新保存为 PNG：
+
+```bash
+curl -L --retry 2 --connect-timeout 10 --max-time 180 \
+  https://hf-mirror.com/datasets/student/FFHQ/resolve/main/ffhq-dataset-v1.json \
+  -o data/ffhq_meta/ffhq-dataset-v1.json
+curl -L https://raw.githubusercontent.com/NVlabs/ffhq-dataset/master/LICENSE.txt \
+  -o data/ffhq_meta/LICENSE.txt
+.venv/bin/python -m truthfor.training.ffhqr \
+  --metadata data/ffhq_meta/ffhq-dataset-v1.json \
+  --train 128 --validation 32 --test 40 \
+  --original-base-url https://hf-mirror.com/datasets/gaunernst/ffhq-1024-wds/resolve/main
+```
+
+每个官方划分从前 1,000 个可用索引中确定性抽取；测试集默认仅 40 对，不能代表完整测试性能。
+下载器按分片读取，不保存整个原图/修图 tar；同一原图分片仅拉取一次。
+每个配对校验官方文件/像素 MD5、尺寸、SHA-256 和作者许可，记录于 `data/ffhqr_pairs.provenance.json`。
+中断后重跑会跳过已校验文件；已存在但校验不匹配的文件会拒绝使用，不会静默覆盖。
+
+```bash
+.venv/bin/python -m truthfor.training.preflight \
+  --config configs/ffhqr_v1.yaml \
+  --output configs/ffhqr_v1_pilot.yaml \
+  --max-train-samples 256
+TRACKING=online bash scripts/run_pilot.sh configs/ffhqr_v1_pilot.yaml
+```
+
+`data/manifests/ffhqr_pairs.jsonl` 的 `pair_path` 指向另一版本，供后续配对还原研究使用。
+这批数据不代表大眼、瘦脸、磨皮、美白的专项训练集；RetouchingFFHQ 仍需另行官方申请。
 
 ### 数据检查与生成试训配置
 
