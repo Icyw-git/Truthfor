@@ -85,6 +85,7 @@ def prepare_mirrorppr(
         raise ValueError("no MirrorPPR samples match the requested operations")
     data_root = Path(data_root).resolve()
     output_root = data_root / "mirrorppr_pairs"
+    output_root.mkdir(parents=True, exist_ok=True)
     session = requests.Session()
     session.headers["User-Agent"] = "TruthFor-MirrorPPR-Research-Importer/1.0"
     provenance = {"source": MIRRORPPR_BASE_URL, "scope": operation_scope, "images": {}}
