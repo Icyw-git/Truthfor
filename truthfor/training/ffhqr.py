@@ -103,9 +103,18 @@ def _check_original(data: bytes, specification: dict) -> None:
 
 
 def _fetch_retouched(
-    index: int, session: requests.Session, timeout: float, max_scan_bytes: int
+    index: int,
+    session: requests.Session,
+    timeout: float,
+    max_scan_bytes: int,
+    cache_dir: str | Path | None = None,
 ) -> tuple[bytes, str]:
-    url = f"{FFHQR_BASE_URL}/ffhqr.part{index // 10000 + 1}.tar"
+    part = index // 10000 + 1
+    if cache_dir is not None:
+        local_archive = Path(cache_dir) / f"ffhqr.part{part}.tar"
+        if local_archive.is_file():
+            return _fetch_retouched_local(local_archive, index), f"local:{local_archive}"
+    url = f"{FFHQR_BASE_URL}/ffhqr.part{part}.tar"
     with session.get(url, stream=True, timeout=timeout, headers={"Accept-Encoding": "identity"}) as response:
         response.raise_for_status()
         scanned = 0
@@ -131,6 +140,28 @@ def _fetch_retouched(
                 if index_in_archive > index:
                     break
     raise ValueError(f"FFHQR image not found: {ffhqr_member(index)}")
+
+
+def _fetch_retouched_local(path: Path, index: int) -> bytes:
+    member_name = ffhqr_member(index)
+    try:
+        with tarfile.open(path, mode="r:") as archive:
+            try:
+                member = archive.getmember(member_name)
+            except KeyError as exc:
+                raise ValueError(f"local FFHQR archive has no member: {member_name}") from exc
+            if not member.isfile():
+                raise ValueError(f"unexpected archive member: {member_name}")
+            extracted = archive.extractfile(member)
+            if extracted is None:
+                raise OSError(f"cannot read {member_name}")
+            data = extracted.read()
+    except (OSError, tarfile.TarError) as exc:
+        raise ValueError(f"cannot read local FFHQR archive {path}: {exc}") from exc
+    if len(data) != member.size:
+        raise OSError(f"truncated image: {member_name}")
+    _decode_image(data, (1024, 1024))
+    return data
 
 
 def _fetch_original(
@@ -211,6 +242,7 @@ def prepare_ffhqr_pairs(
     indices: list[int] | None = None,
     timeout: float = 60.0,
     max_scan_bytes: int = 2_000_000_000,
+    retouched_cache_dir: str | Path | None = None,
 ) -> Path:
     metadata = load_metadata(metadata_path)
     metadata = {str(int(key)): value for key, value in metadata.items()}
@@ -272,7 +304,7 @@ def prepare_ffhqr_pairs(
             }
             existing["original_attribution"] = entry["metadata"]
         if not retouched_path.exists():
-            data, url = _fetch_retouched(index, session, timeout, max_scan_bytes)
+            data, url = _fetch_retouched(index, session, timeout, max_scan_bytes, retouched_cache_dir)
             _atomic_write(retouched_path, data)
             existing["retouched"] = {
                 "url": url,
@@ -330,6 +362,7 @@ def main() -> None:
     parser.add_argument("--original-base-url", help="explicitly opt into a verified mirror; default uses official URLs")
     parser.add_argument("--timeout", type=float, default=60.0)
     parser.add_argument("--max-scan-bytes", type=int, default=2_000_000_000)
+    parser.add_argument("--retouched-cache-dir", help="directory containing ffhqr.partN.tar archives")
     args = parser.parse_args()
     manifest = prepare_ffhqr_pairs(
         args.metadata,
@@ -341,6 +374,7 @@ def main() -> None:
         args.original_base_url,
         timeout=args.timeout,
         max_scan_bytes=args.max_scan_bytes,
+        retouched_cache_dir=args.retouched_cache_dir,
     )
     print(manifest)
 

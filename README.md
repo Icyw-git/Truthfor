@@ -84,7 +84,7 @@ uv pip install --python .\.venv\Scripts\python.exe -r requirements.txt
 
 ## 轻量模型训练准备
 
-数据角色、真实数据授权和尺寸处理见 `docs/DATA_RECIPE.md`；显卡安装、训练、续训与 ONNX 导出见 `docs/TRAINING.md`。
+数据角色、真实数据授权和尺寸处理见 `docs/DATA_RECIPE.md`；远程镜像、多线程下载和断点续传见 `docs/DOWNLOADS.md`；显卡安装、训练、续训与 ONNX 导出见 `docs/TRAINING.md`。
 训练骨架已通过合成小清单的 CPU 测试，但主训练数据尚未获得，目前不能声称已训练出可用的新检测器。
 
 ```powershell

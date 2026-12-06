@@ -5,12 +5,15 @@
 | 数据 | 用途 | 状态与限制 |
 |---|---|---|
 | RetouchingFFHQ | 主训练集，四种操作、四个强度 | 需按官方流程申请，不接受来历不明镜像 |
+| MirrorPPR47M | 结构修图补充：大眼、瘦脸/轮廓、鼻口、身体比例 | HF 公开；全量约 522 GB，只能按元数据和 ID 选子集 |
+| SimFace-100 | 结构修图独立测试 | 约 1.24 GB；只测试，不训练、不调参 |
 | FALdetector validation | 外部液化泛化测试 | 3,003 个文件；仅测试，不训练、不调参；本机副本已清理 |
 | FFHQR | 整体专业修图检测、配对还原研究 | 非商业 CC BY-NC-SA 4.0；官方 split，精选子集，保留作者许可 |
 | PPR10K | 专家人像润饰、色调检测、逆参数/还原研究 | 11,161 RAW、3 位专家；仅非商业研究，不含四类强度标签 |
 | MDRF / ND-IIITD | 独立人工修图泛化测试 | 需机构签署数据协议，不可直接公开下载 |
 | HDR+ | 真实 HDR/降噪困难负样本 | 只用最终 JPEG，CC BY-SA；完整集很大，先取少量场景 |
 | PIXEND | 人工质量检查 | 许可证明确禁止未经许可训练，不进入训练清单 |
+| HGFR | 痘/痣/斑等皮肤瑕疵辅助 | 论文称将公开，未找到明确下载入口；不能当作真实精度主证据 |
 | 自制合成图 | 单元测试、已知前向模型的可逆性测试 | 不作为真实世界精度证据 |
 
 FAL 文件名核对结果：`modified` 与 `reference` 同名，是修图后图像与形变场的配对；`original` 只保证各来源（Flickr/OpenImage）的类别与数量，不与 `modified` 同名对应。
@@ -19,6 +22,9 @@ FAL 文件名核对结果：`modified` 与 `reference` 同名，是修图后图�
 官方链接：
 
 - RetouchingFFHQ：https://github.com/yingqichao/retouching_FFHQ_detection
+- MirrorPPR47M：https://huggingface.co/datasets/SJTU-DENG-Lab/MirrorPPR47M
+- MirrorPPR 代码与构造脚本：https://github.com/SJTU-DENG-Lab/MirrorPPR
+- SimFace-100：https://huggingface.co/datasets/SJTU-DENG-Lab/SimFace-100
 - FALdetector：https://github.com/PeterWang512/FALdetector
 - FFHQR：https://github.com/skylab-tech/ffhqr-dataset
 - PPR10K：https://github.com/csjliang/PPR10K
@@ -28,10 +34,13 @@ FAL 文件名核对结果：`modified` 与 `reference` 同名，是修图后图�
 ### 数据优先级
 
 1. **RetouchingFFHQ**：四类操作和强度主训练的唯一首选；官方申请表明确仅限学术用途，需要发送至指定复旦邮箱。
-2. **FFHQR**：公开可下载的真实配对数据，用于整体专业修图检测和配对还原；与 FFHQ 可能共享底片，必须按同一 `group_id` 隔离。
-3. **PPR10K**：XMP 参数有助于研究全局色调和逆参数；不把整体风格修图误标成磨皮，也不要把代码 Apache-2.0 当数据许可。
-4. **MDRF / ND-IIITD**：保留为独立测试；MDRF 为 1,200 原图 + 2,400 修图，ND-IIITD 为 2,600 原图 + 2,275 修图，不适合替代主训练。
-5. **MIT-Adobe FiveK / DPED**：可作为真实摄影、HDR、专家调色的困难负样本/辅助任务，不能当四类修图的弱标签正样本。
+2. **MirrorPPR47M professional**：目前最有价值的几何补充。face 元数据有 164,986 条单操作记录、3,789 张源图、22 种原子操作；operation_id 带 `:100`/`:-100` 方向，可用于大眼、瘦脸/下颌/太阳穴等结构检测。它是单操作图块，不应直接伪造成四类强度标签；先做辅助任务或专用形变检测头。
+3. **FFHQR**：公开可下载的真实整体修图配对，用于整体专业修图检测和配对还原；与 FFHQ 可能共享底片，必须按同一 `group_id` 隔离。
+4. **PPR10K**：XMP 参数有助于研究全局色调和逆参数；不把整体风格修图误标成磨皮，也不要把代码 Apache-2.0 当数据许可。
+5. **SimFace-100 / FALdetector / MDRF / ND-IIITD**：保留为独立测试；MDRF 为 1,200 原图 + 2,400 修图，ND-IIITD 为 2,600 原图 + 2,275 修图，不适合替代主训练。
+6. **MIT-Adobe FiveK / DPED**：可作为真实摄影、HDR、专家调色的困难负样本/辅助任务，不能当四类修图的弱标签正样本。
+
+下载方式和实测速度见 `docs/DOWNLOADS.md`。MirrorPPR 全量 522 GB、FFHQR 每包 13.2 GB，50 GB 数据盘只能保存精选子集，不能整库缓存。
 
 不优先使用换脸、Deepfake、纯生成图、带水印截图或商业数据商样例训练；它们不能提供当前四类操作的可信标签。
 
@@ -63,6 +72,9 @@ FAL 液化数据的标签为 `[null, 1, null, null]`；它只标注瘦脸/形变
 - 25% 真实商业 API 多项修图；
 - 25% 原始未修图；
 - 10% 从原图在线生成的合法增强困难负样本。
+
+RetouchingFFHQ 到位前，pilot 可以先用 FFHQR 整体配对 + FFHQ 干净负样本验证管线；它不能产出四类 AP。
+MirrorPPR professional 只用于结构辅助实验，不能把 `high_mouth`、`nose_longer` 等操作映射成磨皮或美白。
 
 每项操作和强度使用分层采样，不让“是否修图”与某一种色调或压缩格式绑定。
 主清单生成器必须保证各分层有去重后的真实样本，禁止用重复抽样伪造数据比例；抽样权重由 `sample_weight` 表示，不由重复路径表示。

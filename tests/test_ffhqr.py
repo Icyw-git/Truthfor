@@ -119,3 +119,19 @@ def test_prepare_pairs_from_official_sources(tmp_path, monkeypatch) -> None:
 def test_retouched_download_rejects_truncated_images() -> None:
     with pytest.raises(tarfile.ReadError):
         _fetch_retouched(765, _Session({}, {"https://www.cs.ubc.ca/research/AutoRetouch/ffhqr.part1.tar": b"bad"}), 1, 1000)
+
+
+def test_retouched_reads_local_archive(tmp_path) -> None:
+    data = _png(765)
+    archive_path = tmp_path / "ffhqr.part1.tar"
+    with tarfile.open(archive_path, mode="w") as archive:
+        info = tarfile.TarInfo(ffhqr_member(765))
+        info.size = len(data)
+        archive.addfile(info, io.BytesIO(data))
+
+    fetched, source = _fetch_retouched(765, _Session({}, {}), 1, 1000, cache_dir=tmp_path)
+    assert fetched == data
+    assert source == f"local:{archive_path}"
+
+    with pytest.raises(ValueError, match="has no member"):
+        _fetch_retouched(766, _Session({}, {}), 1, 1000, cache_dir=tmp_path)
