@@ -14,10 +14,12 @@ from torch.utils.data import DataLoader
 
 from .augment import BenignAugmentConfig
 from .dataset import RetouchDataset, collate_retouch_batch
+from .distill import DistillationConfig, distillation_loss
+from .fal import load_teacher
 from .losses import multitask_retouch_loss
-from .manifest import load_manifest, make_weighted_sampler
+from .manifest import load_manifest, make_weighted_sampler, presence_target
 from .metrics import evaluate_predictions
-from .model import LightweightRetouchNet, ModelConfig, count_parameters
+from .model import build_detector, count_parameters
 from .tracking import MetricTracker
 
 
@@ -45,6 +47,44 @@ def _loss(
         grade_weight=float(config["loss"]["grade_weight"]),
         grade_tolerance=float(config["loss"]["grade_tolerance"]),
     )
+
+
+def _label_coverage(records: list[dict]) -> list[float]:
+    counts = [0, 0, 0, 0]
+    for record in records:
+        for task, value in enumerate(record["labels"]):
+            counts[task] += int(value is not None)
+    total = max(1, len(records))
+    return [count / total for count in counts]
+
+
+def _presence_coverage(records: list[dict]) -> float:
+    known = sum(int(presence_target(record) >= 0) for record in records)
+    return known / max(1, len(records))
+
+
+def _criterion(
+    predictions: dict[str, torch.Tensor],
+    labels: torch.Tensor,
+    presence_labels: torch.Tensor,
+    config: dict,
+    teacher_predictions: dict[str, torch.Tensor] | None = None,
+    distillation: DistillationConfig | None = None,
+) -> tuple[torch.Tensor, dict[str, float]]:
+    loss, metrics = _loss(predictions, labels, config, presence_labels)
+    if teacher_predictions is None or distillation is None:
+        return loss, metrics
+    kd_loss, kd_metrics = distillation_loss(
+        predictions, teacher_predictions, labels, presence_labels, distillation
+    )
+    total = (1.0 - distillation.alpha) * loss + distillation.alpha * kd_loss
+    metrics = {
+        **metrics,
+        **kd_metrics,
+        "hard_loss": metrics["loss"],
+        "loss": float(total.detach()),
+    }
+    return total, metrics
 
 
 def _mean_metrics(items: list[dict[str, float]]) -> dict[str, float]:
@@ -103,6 +143,8 @@ def _checkpoint(
         "best_score": best_score,
         "epochs_without_improvement": epochs_without_improvement,
         "parameters": count_parameters(unwrapped),
+        "label_coverage": config.get("_label_coverage"),
+        "presence_coverage": config.get("_presence_coverage"),
         "rng": {
             "python": random.getstate(),
             "numpy": np.random.get_state(),
@@ -161,8 +203,24 @@ def train(
     batch_size = 2 if smoke else int(config["batch_size"])
     workers = 0 if smoke else int(config["workers"])
     validation_loader = DataLoader(validation_set, batch_size=batch_size, shuffle=False, num_workers=workers, collate_fn=collate_retouch_batch, pin_memory=device.type == "cuda")
-    model = LightweightRetouchNet(ModelConfig(image_size=config["image_size"], dropout=config["dropout"], pretrained=bool(config.get("pretrained", True)) and not smoke))
+    model = build_detector(config, smoke=smoke)
     model.to(device)
+    teacher = None
+    distillation = None
+    distill_options = dict(config.get("distillation") or {})
+    if distill_options.get("enabled"):
+        teacher, coverage, presence_coverage = load_teacher(
+            distill_options["teacher_checkpoint"],
+            fal_repo=distill_options.get("fal_repo", "third_party/FALdetector"),
+            image_size=int(config["image_size"]),
+            dropout=float(config["dropout"]),
+        )
+        teacher.to(device)
+        distillation = DistillationConfig.from_mapping(
+            distill_options,
+            teacher_coverage=coverage,
+            presence_coverage=presence_coverage,
+        )
     optimizer = torch.optim.AdamW(model.parameters(), lr=config["learning_rate"], weight_decay=config["weight_decay"])
     epochs = 1 if smoke else int(config["epochs"])
     warmup_epochs = min(int(config["warmup_epochs"]), max(0, epochs - 1))
@@ -187,6 +245,9 @@ def train(
     config["_train_images"] = len(train_records)
     config["_validation_images"] = len(validation_records)
     config["_model_parameters"] = count_parameters(getattr(model, "_orig_mod", model))
+    config["_teacher_parameters"] = count_parameters(teacher) if teacher is not None else 0
+    config["_label_coverage"] = _label_coverage(train_records)
+    config["_presence_coverage"] = _presence_coverage(train_records)
     tracker = MetricTracker(config, output, device.type, enabled=not smoke)
     (output / "resolved_config.yaml").write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
     start_epoch = 0
@@ -233,11 +294,23 @@ def train(
             for index, batch in enumerate(train_loader):
                 images = batch["image"].to(device)
                 labels = batch["labels"].to(device)
+                presence = batch["presence"].to(device)
                 group_start = (index // accumulation) * accumulation
                 group_size = min(accumulation, len(train_loader) - group_start)
                 with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=amp_enabled):
                     predictions = model(images)
-                    loss, metrics = _loss(predictions, labels, config, batch["presence"].to(device))
+                    teacher_predictions = None
+                    if teacher is not None:
+                        with torch.no_grad():
+                            teacher_predictions = teacher(images)
+                    loss, metrics = _criterion(
+                        predictions,
+                        labels,
+                        presence,
+                        config,
+                        teacher_predictions,
+                        distillation,
+                    )
                     scaled_loss = loss / group_size
                 scaler.scale(scaled_loss).backward()
                 train_metrics.append(metrics)

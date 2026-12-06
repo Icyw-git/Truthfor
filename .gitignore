@@ -11,6 +11,8 @@ outputs/
 .pytest-work/
 .ruff_cache/
 runs/
+third_party/
+.tmp/
 models/torch/
 .torch/
 data/

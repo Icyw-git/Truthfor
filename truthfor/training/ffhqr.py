@@ -73,6 +73,24 @@ def load_selected_metadata(path: str | Path, indices: Iterable[int]) -> dict[str
     return selected
 
 
+def load_split_candidate_metadata(path: str | Path) -> dict[str, dict]:
+    import ijson
+
+    ranges = ((0, 1000), (56000, 57000), (63000, 64000))
+    candidates = {}
+    with Path(path).open("rb") as handle:
+        for key, value in ijson.kvitems(handle, ""):
+            try:
+                index = int(key)
+            except ValueError:
+                continue
+            if any(start <= index < stop for start, stop in ranges):
+                candidates[str(index)] = value
+    if not candidates:
+        raise ValueError("FFHQ metadata has no entries in the pilot split ranges")
+    return candidates
+
+
 def download_metadata(url: str, destination: str | Path, timeout: float = 60.0) -> Path:
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -284,7 +302,7 @@ def prepare_ffhqr_pairs(
     max_scan_bytes: int = 2_000_000_000,
     retouched_cache_dir: str | Path | None = None,
 ) -> Path:
-    metadata = load_selected_metadata(metadata_path, indices) if indices is not None else load_metadata(metadata_path)
+    metadata = load_selected_metadata(metadata_path, indices) if indices is not None else load_split_candidate_metadata(metadata_path)
     metadata = {str(int(key)): value for key, value in metadata.items()}
     root = Path(data_root).resolve()
     image_root = root / "ffhqr_pairs"

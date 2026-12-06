@@ -9,8 +9,9 @@
 | 来源 | 推荐路径 | 原因 |
 |---|---|---|
 | GitHub | `source /etc/network_turbo` | AutoDL 学术加速覆盖 `github.com`、`githubusercontent.com`、`githubassets.com` |
-| HuggingFace | `HF_ENDPOINT=https://hf-mirror.com` + `hf_transfer` | 国内镜像，不需要学术代理 |
+| HuggingFace | AutoDL 学术代理或 `HF_ENDPOINT=https://hf-mirror.com`，用新版 `hf` CLI | 新版 `huggingface_hub` 使用 `hf-xet`，`hf_transfer` 已弃用 |
 | FFHQR 官方 tar | `aria2c -x16 -s16` | 源站支持 HTTP Range，单连接实测约 1.66 MB/s |
+| AutoDL 公网网盘 | AutoPanel 从阿里云盘、夸克或 OSS 拉到实例 | 官方文档标称约 5–20 MB/s，需先把文件放入云盘 |
 | Kaggle 镜像 | 只作备用 | 需要账号凭据，镜像非官方 |
 
 学术加速和国内镜像不要叠加：访问 `hf-mirror.com`、阿里云 OSS 等国内地址前先取消代理。
@@ -25,13 +26,15 @@ unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
 
 ## HuggingFace
 
-安装一次 `hf_transfer`，后续都用 `hf` 的多线程下载：
+新版 `huggingface_hub` 已弃用 `hf_transfer`，Xet 仓库默认通过 `hf-xet` 自适应并发。AutoDL 的 `/etc/network_turbo` 覆盖 `huggingface.co`，国内直连也可以试 `hf-mirror.com`。每次下载选一条路，不要把国内镜像请求送进学术代理。
 
 ```bash
-python -m pip install -U "huggingface_hub[hf_transfer]"
+python -m pip install -U huggingface_hub
 export HF_ENDPOINT=https://hf-mirror.com
-export HF_HUB_ENABLE_HF_TRANSFER=1
+unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
 ```
+
+有足够 CPU 和网络带宽时，可以用 `HF_XET_HIGH_PERFORMANCE=1` 让 Xet 更积极地占用资源。无卡规格只有 0.5 CPU 时先用默认自适应模式，避免高并发抢占 CPU。AutoDL 最近提示账号月度公网流量接近上限，Xet 并发不能绕过平台限流。
 
 先只取元数据，确认字段和样本，再决定是否下载图块：
 
@@ -66,11 +69,13 @@ hf download SJTU-DENG-Lab/SimFace-100 \
 
 SimFace-100 约 1.24 GB、427 个文件，适合做结构修图的独立测试，不进入训练。
 
-如果镜像很慢，先测 20 MB；仍慢再换 `--max-workers 4`。连接数不是越多越好，HF 对大并发会限流。
+如果镜像很慢，先测 20 MB；仍慢再换 `--max-workers 4`。连接数不是越多越好，HF 对大并发会限流。最近 AutoDL 无卡实例实测下载 `single_ops_face.json` 的 2 MiB 区间，`hf-mirror.com` 直连约 0.13 MiB/s，官方 HF 走学术代理约 0.15 MiB/s，两条路径都受到出口限流影响。
 
 ## FFHQR
 
 FFHQR 每个 tar 约 13.16 GB。官方源支持 Range，已用 206 响应确认；单连接下载 512 MB 用了 308 秒，约 1.66 MB/s。整包单线程约 2.2 小时，7 个包约 15 小时。
+
+2026-12-06 本机与 AutoDL 无卡实例分别短测了 HTTP Range：本机 8 路约 1.92 MiB/s，AutoDL 当时 16 路约 0.5 MiB/s，AutoDL 给出的 ETA 约 5–6 小时。本机 16 路没有比 8 路快，建议本机实测 8 路后再选路线。网速随时段和账户公网流量配额变化。
 
 先下载第一个包，使用 16 路分段和断点续传：
 
@@ -89,6 +94,16 @@ aria2c --continue=true \
 ```
 
 如果源站限制并发，降到 `-x4 -s4`；不要超过 16。下载中断后重复同一命令会续传。
+
+无卡模式曾观察到 FFHQR 速度降至约 26 KiB/s，aria2 一度退化为单连接。重启 16 路后约 0.5 MiB/s，短区间复测 UBC 约 38 KiB/s。AutoDL 已发出月度公网流量接近上限提示，连接数提升无法绕过平台限流。
+
+## AutoDL 公网网盘中转
+
+AutoDL 的 AutoPanel 可将阿里云盘、夸克网盘或兼容 S3 的 OSS 文件直接下载到实例 `/root/autodl-tmp`。官方文档给出的常见传输速度为 5–20 MB/s，受云盘会员、平台负载和网络状态影响。无卡模式计算大文件哈希会慢一些，但不影响之后本地从数据盘读取。
+
+当 AutoDL 到 UBC/HuggingFace 出口被限速时，可在本地电脑或另一条更快的网络先获取完整 tar，上传至自己的阿里云盘/OSS，再在 AutoPanel 中下载到 `/root/autodl-tmp/Truthfor/data/cache/`。官方文档标称网盘到实例通常约 5–20 MB/s。本机短测 UBC 8 路约 1.92 MiB/s，AutoDL 实例当前约 0.5 MiB/s，因此本机下载后走公网网盘很可能缩短等待时间。AutoDL 不提供 Kaggle 直连网盘。
+
+搜索结果仍列出 Kaggle 的 `jadesag3/ffhqr-part1` 页面，但本次 AutoDL 上 Kaggle 下载 API 返回 404，页面脚本也未能正常加载，暂时不能作为可靠下载路径。官方数据源仍是 UBC 的 tar 链接。
 
 导入器会优先读取本地 `ffhqr.partN.tar`，不再远程流式扫描：
 
@@ -133,6 +148,16 @@ git clone --depth 1 <代理地址>/https://github.com/Icyw-git/Truthfor.git
 
 代理地址会变；克隆失败先换地址，不要反复重试同一个域名。
 
+## FALdetector 权重
+
+FALdetector 的 `global.pth` / `local.pth` 原始链接在 Dropbox，AutoDL 直连会超时。HF 有可用的权重镜像，单文件约 82 MB：
+
+```bash
+bash scripts/fetch_fal_teacher.sh
+```
+
+脚本会克隆上游代码到 `third_party/FALdetector`，用 `aria2c -x8 -s8` 从 `https://huggingface.co/radames/FALdetector` 下载，并用 `FAL_HF_BASE` 支持切换镜像。单连接实测约 0.18 MiB/s，8 路分段本机约 5.2 MiB/s，因此不要用单线程 `wget`。
+
 ## 备用源
 
 - Kaggle 的 FFHQR 包约 13.15 GB，需要 Kaggle 凭据；只作为官方源长期不可用时的备用，不写入正式数据来源。
@@ -145,7 +170,7 @@ git clone --depth 1 <代理地址>/https://github.com/Icyw-git/Truthfor.git
 |---|---:|---|
 | FFHQR 1 个 tar | 13.2 GB | 下 1 个，导入后决定是否删除 |
 | FFHQR 200 对成品 | 约 1 GB | 保留 |
-| MirrorPPR 元数据 | 约 70 MB | 必留 |
+| MirrorPPR face 元数据 | 约 59 MB | 必留 |
 | MirrorPPR 1 张源图 + 44 个操作 | 约 50 MB | 按实验选 |
 | SimFace-100 | 1.24 GB | 外部测试保留 |
 | FFHQ 原图分片缓存 | 按 shard | 导入后清理 |

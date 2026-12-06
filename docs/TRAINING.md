@@ -64,9 +64,9 @@ API Key 只放在 shell 环境，不写入 YAML、命令参数、Git 或 SwanLab
 FFHQ 与 FFHQR 均限非商业用途，需保留作者署名和许可；详见 `docs/DATA_RECIPE.md`。
 大数据集的镜像、多线程分段和断点续传命令见 `docs/DOWNLOADS.md`。
 
-先获取官方 `ffhq-dataset-v1.json` 和 FFHQ 许可，保存为 `data/ffhq_meta/`。
+先获取官方 `ffhq-dataset-v1.json` 和 FFHQ 许可，保存为 `data/ffhq_meta/`。导入器按需流式扫描 JSON，只保留训练、验证和测试各自候选范围的元数据，避免在 2 GB 无卡环境中把整个 JSON 展开到内存。
 官方下载器见 https://github.com/NVlabs/ffhq-dataset 。AutoDL 直连 Google Drive 超时时，
-可以使用已经核对过官方像素 MD5 的镜像读取无损 WebP 原图分片，并重新保存为 PNG：
+可以使用已经核对过官方像素 MD5 的镜像读取无损 WebP 原图分片，并重新保存为 PNG。
 
 ```bash
 curl -L --retry 2 --connect-timeout 10 --max-time 180 \
@@ -156,6 +156,34 @@ uv pip install --python .\.venv\Scripts\python.exe --reinstall torch torchvision
 
 数据放在 GPU 主机时，在配置中设置 `dataset.root`，清单内使用相对图片路径。
 当前参数审计、数据优先级和时间估算见 `docs/EXPERIMENT_PLAN.md`。
+
+## FAL 教师后训练与蒸馏
+
+FALdetector 是公开可用的 Photoshop Face-Aware Liquify 检测器。global 分支是 DRN-C-26，约 20.6M 参数，输入按 400 短边缩放；local 分支还要输出全分辨率形变场，更重。它只在大眼、瘦脸这类几何形变上可信，没有磨皮和美白监督，不能直接当成四类检测器。
+
+权重放在 Dropbox，AutoDL 直连会超时。脚本改走 HF 镜像，并用 8 路分段下载：
+
+```bash
+bash scripts/fetch_fal_teacher.sh
+```
+
+后训练教师时，把 `global.pth` 的 DRN-C-26 trunk 接到四项强度头和 presence 头上，再用我们的清单微调。模板是 `configs/fal_teacher_v1.yaml`：
+
+```bash
+.venv/bin/python -m truthfor.training.train --config configs/fal_teacher_v1.yaml --device cuda
+```
+
+只有教师训练集中实际出现过的任务才会参与蒸馏，覆盖率会随 checkpoint 保存。原始 FAL 权重只能用于初始化：新接的四项头是随机的，不能直接做教师。先用真实标签后训练教师，再从教师 `best.pt` 蒸馏；FAL 没有磨皮、美白或四类强度标签。
+
+蒸馏到 1.08M 的 MobileNetV3-Small：
+
+```bash
+.venv/bin/python -m truthfor.training.train --config configs/distill_v1.yaml --device cuda
+```
+
+`distillation.alpha` 控制软标签占比，`temperature` 控制软化程度，`unlabeled_weight` 控制未知标签样本的蒸馏权重。`hard_loss` 和 `kd_loss` 会分别写入 `history.json` 和 SwanLab，用来判断教师是否真的带来增益。教师只做前向，不参与优化，也不会写进学生 checkpoint。
+
+容量判断：1.08M 适合作为整体 presence 和四项粗粒度强度的首选学生，但尚无真实数据证明“足够”。磨皮依赖毛孔级高频纹理，`384×384` 下采样本身就会丢信息，不能只靠增加参数解决。先跑同一数据、同一划分的 `detector_v1`（无蒸馏）和 `distill_v1` 对照；若学生某项 AP 比教师低 3 个点以上，再试 MobileNetV3-Large 或原生 `256×256` 图块分支，不预先宣称蒸馏一定提升精度。
 
 ## 评估纪律
 

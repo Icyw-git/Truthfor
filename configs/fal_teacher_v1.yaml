@@ -1,0 +1,51 @@
+seed: 42
+device: auto
+model:
+  arch: fal_drn26
+  fal_repo: third_party/FALdetector
+  fal_weights: third_party/FALdetector/weights/global.pth
+image_size: 384
+batch_size: 16
+gradient_accumulation: 2
+workers: 8
+epochs: 30
+learning_rate: 0.0001
+min_learning_rate: 0.000001
+weight_decay: 0.05
+warmup_epochs: 2
+patience: 8
+amp: true
+compile: false
+pretrained: false
+resume: ""
+dropout: 0.1
+label_names: [eye_enlarge, face_lift, smoothing, whitening]
+loss:
+  type_focal_gamma: 1.5
+  type_weight: 1.0
+  binary_weight: 0.35
+  grade_weight: 0.3
+  grade_tolerance: 0.25
+augmentation:
+  benign_probability: 0.5
+  jpeg_probability: 0.3
+  webp_probability: 0.15
+  jpeg_quality: [65, 100]
+  webp_quality: [65, 100]
+  resize_probability: 0.3
+  resize_scale: [0.65, 1.5]
+  tone_probability: 0.2
+  tone_strength: [0.08, 0.28]
+  denoise_probability: 0.12
+  sharpen_probability: 0.08
+  blur_probability: 0.05
+dataset:
+  root: "data"
+  manifest: data/manifests/retouchingffhq.jsonl
+  max_train_samples: 0
+selection_metric: validation_binary_average_precision
+output: runs/fal_teacher_v1
+tracking:
+  mode: offline
+  project: TruthFor
+  experiment_name: fal_teacher_v1
