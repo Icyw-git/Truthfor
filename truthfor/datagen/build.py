@@ -89,7 +89,7 @@ def build_dataset(
             record = {
                 "sample_id": f"{group_id}_edit_{variant:02d}", "path": relative,
                 "pair_path": relative_source, "group_id": group_id, "split": split,
-                "labels": labels, "presence": 1, "dataset": "selfbuilt_landmark_retouch",
+                "labels": labels, "presence": int(any(labels)), "dataset": "selfbuilt_landmark_retouch",
                 "role": "selfbuilt_edit", "generation": {"version": OPERATOR_VERSION, "parameters": parameters},
             }
             quality = assess_record(record, "manifest.jsonl", data_root)
