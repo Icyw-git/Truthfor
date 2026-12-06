@@ -25,14 +25,16 @@
 
 ### Linux 一键配置
 
-先安装 NVIDIA 驱动、`python3.11` 和 `uv`，然后在仓库根目录执行：
+先安装 NVIDIA 驱动、Python 和 `uv`，然后在仓库根目录执行：
 
 ```bash
 bash scripts/bootstrap_gpu.sh
 ```
 
 脚本把虚拟环境、uv 缓存、PyTorch 权重缓存全部放在项目目录，不修改系统 Python。
-默认 PyTorch CUDA 索引为 `cu128`；若驱动要求其他版本，显式指定官方索引，例如：
+脚本会先检查镜像已有的 CUDA PyTorch，能使用就直接复用，不重复下载。
+AutoDL 可将 `PYTHON_BIN=/root/miniconda3/bin/python` 传给脚本。
+没有可用 PyTorch 时默认 CUDA 索引为 `cu128`；若驱动要求其他版本，显式指定官方索引，例如：
 
 ```bash
 CUDA_INDEX=https://download.pytorch.org/whl/cu126 bash scripts/bootstrap_gpu.sh
