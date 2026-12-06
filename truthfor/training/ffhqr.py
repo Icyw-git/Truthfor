@@ -60,7 +60,7 @@ def load_metadata(path: str | Path) -> dict:
 def load_selected_metadata(path: str | Path, indices: Iterable[int]) -> dict[str, dict]:
     import ijson
 
-    wanted = {str(index) for index in indices}
+    wanted = {f"{index:05d}" for index in indices}
     if not wanted:
         return {}
     selected = {}
