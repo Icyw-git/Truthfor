@@ -34,7 +34,8 @@ def test_prepare_mirrorppr_groups_operations_and_maps_only_eyes(tmp_path) -> Non
     assert {record["labels"][0] for record in records} == {0, 1}
     assert {record["split"] for record in records} == {"train"}
     assert all(record["labels"][1] is None for record in records)
-    assert inspect_dataset(records, manifest, tmp_path / "data")["images"] == 2
+    summary = inspect_dataset(records, manifest, tmp_path / "data", image_checks=2)
+    assert summary["images"] == 2
 
 
 def test_geometry_scope_does_not_create_false_eye_labels(tmp_path) -> None:
