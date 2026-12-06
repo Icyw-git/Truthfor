@@ -79,7 +79,7 @@ curl -L https://raw.githubusercontent.com/NVlabs/ffhq-dataset/master/LICENSE.txt
   --original-base-url https://hf-mirror.com/datasets/gaunernst/ffhq-1024-wds/resolve/main
 ```
 
-每个官方划分从前 1,000 个可用索引中确定性抽取；测试集默认仅 40 对，不能代表完整测试性能。
+每个官方划分从前 1,000 个可用索引中按顺序抽取，避免管线试训反复扫描大 tar；测试集默认仅 40 对，不能代表完整测试性能。
 下载器按分片读取，不保存整个原图/修图 tar；同一原图分片仅拉取一次。
 每个配对校验官方文件/像素 MD5、尺寸、SHA-256 和作者许可，记录于 `data/ffhqr_pairs.provenance.json`。
 中断后重跑会跳过已校验文件；已存在但校验不匹配的文件会拒绝使用，不会静默覆盖。

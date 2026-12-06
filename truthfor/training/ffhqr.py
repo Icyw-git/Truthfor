@@ -4,7 +4,6 @@ import argparse
 import hashlib
 import io
 import json
-import random
 import tarfile
 from pathlib import Path, PurePosixPath
 
@@ -35,14 +34,12 @@ def ffhqr_member(index: int) -> str:
 
 def select_indices(metadata: dict, train: int, validation: int, test: int, seed: int) -> list[int]:
     counts = {"train": train, "validation": validation, "test": test}
-    rng = random.Random(seed)
     selected = []
     for split, count in counts.items():
         if count < 0:
             raise ValueError("split counts must be non-negative")
         start = {"train": 0, "validation": 56000, "test": 63000}[split]
         indices = list(range(start, start + 1000))
-        rng.shuffle(indices)
         available = [index for index in indices if str(index) in metadata or f"{index:05d}" in metadata]
         if len(available) < count:
             raise ValueError(f"not enough metadata entries for {split}")
