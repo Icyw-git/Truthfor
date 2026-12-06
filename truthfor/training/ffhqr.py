@@ -89,8 +89,8 @@ def _stream_members(url: str, wanted: set[str], session: requests.Session, timeo
 def _decode_image(data: bytes, expected_size: tuple[int, int] | None = None) -> Image.Image:
     with Image.open(io.BytesIO(data)) as image:
         image.load()
-        if image.format != "PNG":
-            raise ValueError("expected a PNG image")
+        if image.format not in ("PNG", "WEBP"):
+            raise ValueError("expected a PNG or WebP image")
         if expected_size is not None and image.size != expected_size:
             raise ValueError(f"image size {image.size} does not match official {expected_size}")
         return image.convert("RGB")
