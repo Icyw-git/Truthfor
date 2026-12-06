@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import io
 import json
 import tarfile
+from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 
 import numpy as np
@@ -53,6 +55,44 @@ def load_metadata(path: str | Path) -> dict:
     if not isinstance(metadata, dict) or not metadata:
         raise ValueError("FFHQ metadata must be a non-empty JSON object")
     return metadata
+
+
+def load_selected_metadata(path: str | Path, indices: Iterable[int]) -> dict[str, dict]:
+    import ijson
+
+    wanted = {str(index) for index in indices}
+    if not wanted:
+        return {}
+    selected = {}
+    with Path(path).open("rb") as handle:
+        for key, value in ijson.kvitems(handle, ""):
+            if key in wanted:
+                selected[key] = value
+    if not selected:
+        raise ValueError("none of the requested FFHQ indices exist in the metadata")
+    return selected
+
+
+def download_metadata(url: str, destination: str | Path, timeout: float = 60.0) -> Path:
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.is_file():
+        load_selected_metadata(destination, [0])
+        return destination
+    temporary = destination.with_suffix(destination.suffix + ".part")
+    with requests.get(url, stream=True, timeout=timeout, headers={"Accept-Encoding": "gzip"}) as response:
+        response.raise_for_status()
+        with temporary.open("wb") as output:
+            if response.headers.get("Content-Encoding") == "gzip":
+                response.raw.decode_content = True
+                with gzip.GzipFile(fileobj=response.raw) as compressed:
+                    while chunk := compressed.read(1024 * 1024):
+                        output.write(chunk)
+            else:
+                for chunk in response.iter_content(1024 * 1024):
+                    output.write(chunk)
+    temporary.replace(destination)
+    return destination
 
 
 def _member_index(name: str) -> int | None:
@@ -244,7 +284,7 @@ def prepare_ffhqr_pairs(
     max_scan_bytes: int = 2_000_000_000,
     retouched_cache_dir: str | Path | None = None,
 ) -> Path:
-    metadata = load_metadata(metadata_path)
+    metadata = load_selected_metadata(metadata_path, indices) if indices is not None else load_metadata(metadata_path)
     metadata = {str(int(key)): value for key, value in metadata.items()}
     root = Path(data_root).resolve()
     image_root = root / "ffhqr_pairs"
@@ -354,6 +394,7 @@ def prepare_ffhqr_pairs(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Download and verify a small official FFHQ/FFHQR paired subset")
     parser.add_argument("--metadata", default="data/ffhq_meta/ffhq-dataset-v1.json")
+    parser.add_argument("--metadata-url", help="download metadata when --metadata is absent")
     parser.add_argument("--data-root", default="data")
     parser.add_argument("--train", type=int, default=128)
     parser.add_argument("--validation", type=int, default=32)
@@ -363,7 +404,10 @@ def main() -> None:
     parser.add_argument("--timeout", type=float, default=60.0)
     parser.add_argument("--max-scan-bytes", type=int, default=2_000_000_000)
     parser.add_argument("--retouched-cache-dir", help="directory containing ffhqr.partN.tar archives")
+    parser.add_argument("--indices", type=lambda value: [int(item) for item in value.split(",") if item])
     args = parser.parse_args()
+    if args.metadata_url and not Path(args.metadata).is_file():
+        download_metadata(args.metadata_url, args.metadata, timeout=args.timeout)
     manifest = prepare_ffhqr_pairs(
         args.metadata,
         args.data_root,
@@ -372,6 +416,7 @@ def main() -> None:
         args.test,
         args.seed,
         args.original_base_url,
+        indices=args.indices,
         timeout=args.timeout,
         max_scan_bytes=args.max_scan_bytes,
         retouched_cache_dir=args.retouched_cache_dir,
